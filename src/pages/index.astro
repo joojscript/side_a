@@ -1,0 +1,21 @@
+---
+import '../index.css'
+import '../jukebox/cabinet.css'
+import { cabinet } from '../jukebox/display'
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="The Side A, a keyboard-operated jukebox and karaoke cabinet." />
+    <title>The Side A · Jukebox</title>
+  </head>
+  <body>
+    <div id="root" set:html={cabinet()}></div>
+    <script>
+      import { connect } from '../jukebox/player'
+      connect()
+    </script>
+  </body>
+</html>

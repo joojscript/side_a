@@ -1,0 +1,10 @@
+{
+  "description": "Browse and queue songs, control playback, and switch to karaoke to sing along and track song scores and leaderboard rankings.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
