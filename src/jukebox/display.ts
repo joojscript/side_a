@@ -5,7 +5,10 @@ import { defaultConfig, type SideAConfig } from './config'
 // Songs are loaded from the configured catalog service at runtime. Keeping this
 // empty prevents stale hard-coded records from being shown before the response.
 export const songs: Song[] = []
-export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+export const clock = (seconds: number) => {
+  const wholeSeconds = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, '0')}`
+}
 export const number = (index: number) => String(index + 1).padStart(2, '0')
 
 const paths = {
