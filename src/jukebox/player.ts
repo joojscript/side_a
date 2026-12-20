@@ -4,6 +4,7 @@ import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, Itun
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { defaultConfig, type SideAConfig } from './config'
+import { LocalKaraokeEngine, type AudioPipelineSnapshot } from './audio-engine'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
 type Score = { song: Song; points: number; date: Date }
@@ -26,7 +27,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   const queues: [Song[], Song[]] = [[], []]
   const librarySongs: Song[] = [...songs]
   const localUrls = new Set<string>()
-  const audio = new BrowserAudioPlayer()
+  const playerAudio = new BrowserAudioPlayer()
   let importInProgress = false
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
@@ -35,6 +36,8 @@ export function connect(config: SideAConfig = defaultConfig) {
   let libraryIndex = 0
   let playback: Playback | undefined
   let result: Score | undefined
+  const audio = new LocalKaraokeEngine()
+  let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
   const announce = (message: string, status = message) => {
@@ -47,7 +50,17 @@ export function connect(config: SideAConfig = defaultConfig) {
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
-
+  const drawAudioState = (snapshot: AudioPipelineSnapshot) => {
+    audioSnapshot = snapshot
+    const status = get('audio-status')
+    if (status) status.textContent = snapshot.state === 'listening' ? `LOCAL MIC · ${snapshot.singers.length} VOICES` : snapshot.state === 'error' ? snapshot.error ?? 'MIC ERROR' : snapshot.state.toUpperCase()
+    const panel = get('audio-panel')
+    if (panel) {
+      panel.classList.toggle('is-listening', snapshot.state === 'listening')
+      panel.setAttribute('aria-label', snapshot.singers.length ? snapshot.singers.map((singer) => `${singer.name}: ${singer.score} points`).join(', ') : 'Local microphone analysis is idle')
+    }
+  }
+  audio.onChange(drawAudioState)
   function drawPlayer() {
     const song = playback?.track
     const elapsed = playback?.elapsed ?? 0
@@ -100,7 +113,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         <h3>${result.song.title}</h3><p>${dateFormat.format(result.date)} · Demo result</p><p>Saved to the scoreboard for this session.</p></div>` :
         `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
         <h3>${track?.title ?? 'Ready when you are'}</h3><p>${track ? `${track.artist} · ${track.year}` : 'Select a song or start the queue.'}</p>
-        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">Demo playback · no audio${karaoke ? ' or microphone' : ''}</p></div>`
+        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">${karaoke && audioSnapshot.state === 'listening' ? `${audioSnapshot.singers.map((singer) => `${singer.name}: ${singer.score}`).join(' · ') || 'Listening for singers'}` : `Demo playback · no audio${karaoke ? ' or microphone' : ''}`}</p></div>`
     }
 
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? 'KARAOKE MODE' : 'JUKEBOX MODE'}`
@@ -137,15 +150,17 @@ export function connect(config: SideAConfig = defaultConfig) {
   async function togglePlay() {
     result = undefined
     if (playback) {
-      if (playback.state === 'playing') { audio.pause(); playback.state = 'paused' }
-      else { try { await audio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
+      if (playback.state === 'playing') { playerAudio.pause(); playback.state = 'paused' }
+      else { try { await playerAudio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
     } else {
       const track = queue().shift() ?? selectedSong()
       if (!track) return
       playback = { track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
-      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
+      try { await playerAudio.load(track); await playerAudio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
     }
+    if (playback && karaoke && playback.state === 'playing') await audio.start([], ['Maya', 'Jules', 'Rin'])
+    if (playback && karaoke && playback.state === 'paused') audio.stop()
     if (playback) announce(`${playerState()}: ${playback.track.title}`)
     draw()
   }
@@ -153,7 +168,9 @@ export function connect(config: SideAConfig = defaultConfig) {
   function finish() {
     if (!playback) return
     if (karaoke) {
-      result = { song: playback.track, points: 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
+      audio.stop()
+      const liveScore = audioSnapshot.singers[0]?.score
+      result = { song: playback.track, points: liveScore && liveScore > 0 ? liveScore : 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
       scores.push(result)
       playback = undefined
       open('playing')
@@ -162,12 +179,12 @@ export function connect(config: SideAConfig = defaultConfig) {
     }
     const next = queue().shift()
     playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
-    if (next) void audio.load(next).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`))
+    if (next) void playerAudio.load(next).then(() => playerAudio.play()).catch(() => announce(`Unable to play ${next.title}.`))
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     draw()
   }
 
-  audio.subscribe(event => {
+  playerAudio.subscribe(event => {
     if (!playback) return
     if (event.type === 'time') { playback.elapsed = event.elapsed; if (event.duration && !playback.track.duration) playback.track.duration = event.duration }
     if (event.type === 'state') playback.state = event.state

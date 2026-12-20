@@ -70,8 +70,8 @@ export const cabinet = (config: SideAConfig = defaultConfig) => `
           <div class="key-strip" id="hints" aria-label="Keyboard controls">${hints(false, 'library')}</div>
         </section>
         <aside class="side-stack" aria-label="Player and cabinet menu">
-          <section class="status panel" aria-label="Now playing">
-            <h2 class="section-label">${icon('record')} NOW PLAYING</h2>
+          <section class="status panel" id="audio-panel" aria-label="Now playing and local audio analysis">
+            <h2 class="section-label">${icon('record')} NOW PLAYING <span id="audio-status" class="audio-status">LOCAL MIC · IDLE</span></h2>
             <div class="player-content" id="player">
               <div class="player-song"><div class="disc" aria-hidden="true"><i></i></div><div><strong>Ready to play</strong><small>Select a record</small></div></div>
               <div class="meter" aria-hidden="true"></div><div class="player-meta"><span>0:00 / 0:00</span><span><i></i> IDLE</span></div>
