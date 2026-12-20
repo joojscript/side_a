@@ -1,14 +1,16 @@
-export const songs = [
-  { title: 'Great Balls of Fire', artist: 'Jerry Lee Lewis', year: 1957, duration: 111, art: 0, karaoke: true },
-  { title: 'Jailhouse Rock', artist: 'Elvis Presley', year: 1957, duration: 156, art: 1, karaoke: true },
-  { title: 'Johnny B. Goode', artist: 'Chuck Berry', year: 1958, duration: 161, art: 2, karaoke: true },
-  { title: 'Bo Diddley', artist: 'Bo Diddley', year: 1955, duration: 146, art: 3, karaoke: false },
-  { title: 'Tutti Frutti', artist: 'Little Richard', year: 1955, duration: 145, art: 4, karaoke: true },
-  { title: 'Blue Suede Shoes', artist: 'Carl Perkins', year: 1955, duration: 137, art: 5, karaoke: true },
-  { title: 'That’ll Be the Day', artist: 'Buddy Holly', year: 1957, duration: 136, art: 6, karaoke: false },
-  { title: 'Rock Around the Clock', artist: 'Bill Haley & His Comets', year: 1954, duration: 130, art: 7, karaoke: true },
+import type { Song } from '../music/domain'
+export type { Song } from '../music/domain'
+
+export const songs: Song[] = [
+  { id: 'demo-great-balls', title: 'Great Balls of Fire', artist: 'Jerry Lee Lewis', year: 1957, duration: 111, art: 0, karaoke: true, source: 'demo' },
+  { id: 'demo-jailhouse-rock', title: 'Jailhouse Rock', artist: 'Elvis Presley', year: 1957, duration: 156, art: 1, karaoke: true, source: 'demo' },
+  { id: 'demo-johnny-b-goode', title: 'Johnny B. Goode', artist: 'Chuck Berry', year: 1958, duration: 161, art: 2, karaoke: true, source: 'demo' },
+  { id: 'demo-bo-diddley', title: 'Bo Diddley', artist: 'Bo Diddley', year: 1955, duration: 146, art: 3, karaoke: false, source: 'demo' },
+  { id: 'demo-tutti-frutti', title: 'Tutti Frutti', artist: 'Little Richard', year: 1955, duration: 145, art: 4, karaoke: true, source: 'demo' },
+  { id: 'demo-blue-suede', title: 'Blue Suede Shoes', artist: 'Carl Perkins', year: 1955, duration: 137, art: 5, karaoke: true, source: 'demo' },
+  { id: 'demo-thatll-be-the-day', title: 'That’ll Be the Day', artist: 'Buddy Holly', year: 1957, duration: 136, art: 6, karaoke: false, source: 'demo' },
+  { id: 'demo-rock-around', title: 'Rock Around the Clock', artist: 'Bill Haley & His Comets', year: 1954, duration: 130, art: 7, karaoke: true, source: 'demo' },
 ]
-export type Song = (typeof songs)[number]
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 export const number = (index: number) => String(index + 1).padStart(2, '0')
 
@@ -27,10 +29,12 @@ export const art = (song: Song) => {
   return `<svg class="sleeve" aria-hidden="true" viewBox="0 0 48 48"><rect width="48" height="48" fill="${dark}"/><path d="M1 38 39 0h9v10L10 48H0z" fill="${light}" opacity=".23"/><path d="M0 5h48M0 42h48M4 0v48m40-48v48" stroke="${light}" opacity=".45"/><g transform="translate(${song.art % 2 ? 27 : 22} 24)"><circle r="14" fill="#141519"/><circle r="11" fill="none" stroke="${light}" opacity=".35"/><circle r="8" fill="none" stroke="${light}" opacity=".28"/><circle r="5" fill="${light}"/><circle r="1.3" fill="#161616"/></g><path d="M7 8h13M7 10h8m20 28h6" stroke="${light}"/></svg>`
 }
 
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
+
 export const songRow = (song: Song, index: number, selected: boolean, queued = 0, best?: number) => `
   <li id="track-${index}" role="option" aria-selected="${selected}" class="track ${selected ? 'is-selected' : ''}">
     <span class="track-index">${selected ? '<span aria-hidden="true">▸</span>' : number(index)}</span>${art(song)}
-    <span class="track-text"><strong>${song.title}</strong><small>${song.artist} <span>·</span> ${song.year}</small></span>
+    <span class="track-text"><strong>${escapeHtml(song.title)}</strong><small>${escapeHtml(song.artist)} <span>·</span> ${song.year ?? '—'}${song.source === 'local' ? ' · LOCAL' : song.source === 'remote' ? ' · ONLINE' : ''}</small></span>
     <span class="track-end">${best !== undefined ? `<small class="row-best">${best} pts</small>` : ''}${queued ? `<small class="row-best">+${queued}</small>` : ''}<time>${clock(song.duration)}</time></span>
   </li>`
 
@@ -59,7 +63,7 @@ export const cabinet = () => `
         <section class="selection panel" aria-labelledby="view-title">
           <div class="selection-head">
             <div class="selection-heading"><span class="section-label accent" id="view-kicker">01 / MUSIC LIBRARY</span><h2 id="view-title">Select a record</h2></div>
-            <span id="view-count" class="counter">08 TRACKS</span>
+            <span id="view-count" class="counter">08 TRACKS</span><button id="import-songs" class="import-button" type="button">＋ IMPORT MUSIC</button><button id="fetch-songs" class="import-button" type="button">↗ FETCH SOURCES</button><input id="song-files" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.webm,.flac" multiple aria-label="Choose audio files" />
           </div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0)).join('')}</ul></div>
           <div class="key-strip" id="hints" aria-label="Keyboard controls">${hints(false, 'library')}</div>
