@@ -221,6 +221,30 @@
   .keyboard { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
   .keyboard button { min-height: 36px; padding: 0; }
   .remote-note { margin: 0; text-align: center; color: var(--soft); font: 10px/1.4 var(--mono); }
+  .remote-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .remote-actions-three { grid-template-columns: repeat(3, 1fr); }
+  .remote-progress { height: 5px; margin-top: 8px; overflow: hidden; background: #443b28; }
+  .remote-progress i { display: block; width: 0; height: 100%; background: var(--accent); }
+  .remote-time { display: flex; justify-content: space-between; color: var(--soft); font: 10px/1 var(--mono); }
+  .keyboard-utility { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 5px; }
+  .remote-queue, .remote-rating, .remote-future { display: grid; gap: 12px; padding: 16px; }
+  .remote-search { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+  .remote-search input { min-width: 0; border: 1px solid var(--edge); background: #11140f; color: var(--cream); padding: 10px 12px; font: 12px/1 var(--mono); }
+  .remote-search input::placeholder { color: #8d8065; }
+  .remote-list { display: grid; gap: 5px; color: var(--soft); font: 11px/1.4 var(--mono); }
+  .remote-list p { margin: 0; }
+  .remote-queue-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; border-bottom: 1px solid #383321; padding: 5px 0; }
+  .remote-queue-row span { color: var(--accent); }
+  .remote-queue-row button { min-height: 30px; padding: 4px 10px; }
+  .queue-button { width: 100%; }
+  .remote-rating p { margin: 0; color: var(--soft); font: 11px/1.4 var(--mono); }
+  .remote-rating small { color: var(--soft); font: 9px/1.4 var(--mono); }
+  .rating-stars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .rating-stars button { color: var(--brass); font-size: 20px; }
+  .future-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .future-grid > span { display: grid; gap: 5px; border: 1px solid #383321; padding: 12px; color: var(--brass); font: 18px/1 var(--mono); }
+  .future-grid b { color: var(--cream); font: 600 12px/1.2 var(--condensed); }
+  .future-grid small { color: var(--soft); font: 9px/1.4 var(--mono); }
   .queue-content { min-height: 69px; }
   .queue-content li { display: flex; gap: 8px; align-items: baseline; font: 500 14px var(--mono); margin-bottom: 3px; }
   .menu-mark { width: 18px; text-align: center; }
@@ -265,6 +289,12 @@
     .remote-copy { justify-items: center; }
   }
   @media (max-width: 440px) {
+    .remote-device { gap: 12px; }
+    .remote-actions-three { grid-template-columns: 1fr 1.15fr 1fr; }
+    .remote-actions-three button { padding-inline: 5px; font-size: 9px; }
+    .keyboard { gap: 3px; }
+    .keyboard button { min-height: 32px; font-size: 9px; }
+    .future-grid { grid-template-columns: 1fr; }
     .machine { padding-inline: 21px; }
     .masthead { margin-bottom: 11px; }
     .brand-over { letter-spacing: .05em; gap: 6px; }

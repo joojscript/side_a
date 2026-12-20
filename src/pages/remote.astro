@@ -11,17 +11,33 @@ import '../jukebox/cabinet.css'
         <div class="brand-over"><i></i> HIGH FIDELITY MUSIC SYSTEM <i></i></div>
         <div class="brand"><span>✦</span><h1>THE SIDE A</h1><span>✦</span></div>
         <div class="brand-under"><i></i> REMOTE CONTROL <i></i></div>
-        <section class="remote-now panel"><span class="section-label accent">NOW PLAYING</span><strong id="remote-track">Ready to play</strong><small id="remote-artist">Connect to a Side A cabinet</small></section>
-        <div class="remote-actions"><button type="button" data-action="previous">← PREVIOUS</button><button type="button" data-action="next">NEXT →</button></div>
-        <section class="remote-keyboard panel"><div class="section-label">KEYBOARD <span class="counter">QWERTY</span></div><div class="keyboard" aria-label="Remote keyboard">${['Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L','Z','X','C','V','B','N','M'].map(key => `<button type="button" data-key="${key}">${key}</button>`).join('')}</div></section>
-        <div class="remote-actions"><button type="button" data-action="queue">＋ ADD TO QUEUE</button><button type="button" data-action="rate" disabled>☆ RATE SINGER</button></div>
-        <p class="remote-note">Connected over your local network · Singer ratings unlock in karaoke mode</p>
+        <section class="remote-now panel"><div class="remote-section-head"><span class="section-label accent">NOW PLAYING</span><span id="remote-mode" class="counter">JUKEBOX</span></div><strong id="remote-track">Ready to play</strong><small id="remote-artist">Connect to a Side A cabinet</small><div class="remote-progress"><i id="remote-progress"></i></div><div class="remote-time"><span id="remote-elapsed">0:00</span><span id="remote-state">IDLE</span></div></section>
+        <div class="remote-actions remote-actions-three"><button type="button" data-action="previous">← PREVIOUS</button><button type="button" data-action="play">▶ PLAY</button><button type="button" data-action="next">NEXT →</button></div>
+        <section class="remote-keyboard panel"><div class="remote-section-head"><span class="section-label">KEYBOARD</span><span class="counter">QWERTY</span></div><div class="keyboard" aria-label="Remote keyboard">${['Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L','Z','X','C','V','B','N','M'].map(key => `<button type="button" data-key="${key}">${key}</button>`).join('')}</div><div class="keyboard-utility"><button type="button" data-key="⌫">BACKSPACE</button><button type="button" data-key="SPACE">SPACE</button><button type="button" data-key="↵">ENTER</button></div></section>
+        <section class="remote-queue panel"><div class="remote-section-head"><span class="section-label">QUEUE</span><span id="queue-count" class="counter">00 TRACKS</span></div><div class="remote-search"><input id="song-search" type="search" placeholder="Search the music library" aria-label="Search the music library" /><button type="button" data-action="search">SEARCH</button></div><div id="queue-list" class="remote-list"><p>No songs queued yet.</p></div><button class="queue-button" type="button" data-action="queue">＋ ADD SELECTED SONG TO QUEUE</button></section>
+        <section class="remote-rating panel"><div class="remote-section-head"><span class="section-label">SINGER RATING</span><span class="counter">KARAOKE ONLY</span></div><p>Rate the current performance for the room.</p><div class="rating-stars" aria-label="Rate singer from one to five">${[1,2,3,4,5].map(rating => `<button type="button" data-rating="${rating}" disabled aria-label="${rating} stars">★</button>`).join('')}</div><small>Disabled while the cabinet is in jukebox mode.</small></section>
+        <section class="remote-future panel"><div class="remote-section-head"><span class="section-label">COMING NEXT</span><span class="counter">ROADMAP</span></div><div class="future-grid"><span>🎙 <b>Mic input</b><small>Turn your phone into a microphone</small></span><span>☷ <b>Room voting</b><small>Let everyone pick what plays next</small></span><span>⌁ <b>Shared queue</b><small>Invite friends to add songs</small></span></div></section>
+        <p class="remote-note" role="status">Connected over your local network · Ready for commands</p>
       </div>
     </main>
     <script>
       const announce = (text) => { document.querySelector('.remote-note').textContent = text }
-      document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => announce(`${button.textContent.trim()} sent to the cabinet`)))
+      const queue = []
+      const renderQueue = () => {
+        document.querySelector('#queue-count').textContent = `${String(queue.length).padStart(2, '0')} TRACKS`
+        document.querySelector('#queue-list').innerHTML = queue.length ? queue.map((song, index) => `<div class="remote-queue-row"><span>${String(index + 1).padStart(2, '0')}</span><strong>${song}</strong><button type="button" data-remove="${index}" aria-label="Remove ${song}">×</button></div>`).join('') : '<p>No songs queued yet.</p>'
+        document.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => { queue.splice(Number(button.dataset.remove), 1); renderQueue(); announce('Song removed from queue') }))
+      }
+      document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => {
+        const action = button.dataset.action
+        if (action === 'queue') { const song = document.querySelector('#song-search').value.trim() || 'Selected song'; queue.push(song); document.querySelector('#song-search').value = ''; renderQueue(); announce(`${song} added to queue`) }
+        else if (action === 'play') announce('Play / pause command sent to the cabinet')
+        else if (action === 'search') announce('Search ready — choose a song to add')
+        else announce(`${button.textContent.trim()} command sent to the cabinet`)
+      }))
       document.querySelectorAll('[data-key]').forEach(button => button.addEventListener('click', () => announce(`Key ${button.dataset.key} sent to the cabinet`)))
+      document.querySelectorAll('[data-rating]').forEach(button => button.addEventListener('click', () => announce(`${button.dataset.rating} star rating sent to the cabinet`)))
+      document.querySelector('#song-search').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); document.querySelector('[data-action="queue"]').click() } })
     </script>
   </body>
 </html>
