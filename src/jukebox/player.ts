@@ -40,6 +40,8 @@ export function connect(config: SideAConfig = defaultConfig) {
   let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const clampIndex = (value: number, length: number) => Math.max(0, Math.min(value, Math.max(0, length - 1)))
+  const selectedFrom = (items: Song[]) => items[clampIndex(index, items.length)] ?? items[0]
   const announce = (message: string, status = message) => {
     get('announcement').textContent = message
     const liveStatus = document.getElementById('live-status')
@@ -83,6 +85,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (view === 'library' || view === 'queue') {
       const isQueue = view === 'queue'
       const tracks = isQueue ? queue() : list
+      index = clampIndex(index, tracks.length)
       heading = isQueue ? 'Play queue' : (karaoke ? 'Pick a karaoke song' : 'Select a record')
       kicker = isQueue ? '02 / PLAY QUEUE' : (karaoke ? '01 / KARAOKE LIBRARY' : '01 / MUSIC LIBRARY')
       count = `${String(tracks.length).padStart(2, '0')} TRACKS`
@@ -94,6 +97,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         </ul>` : `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
     } else if (view === 'scores') {
       const rows = ranking()
+      index = clampIndex(index, rows.length)
       heading = 'Karaoke scoreboard'
       kicker = '04 / HIGH SCORES'
       count = `${String(rows.length).padStart(2, '0')} SCORES`
@@ -149,13 +153,13 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   async function togglePlay() {
     result = undefined
+    const track = selectedFrom(queue()) ?? selectedSong()
     if (playback) {
       if (playback.state === 'playing') { playerAudio.pause(); playback.state = 'paused' }
       else { try { await playerAudio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
-    } else {
-      const track = queue().shift() ?? selectedSong()
-      if (!track) return
-      playback = { track, elapsed: 0, state: 'playing' }
+    } else if (track) {
+      const queuedTrack = queue().shift()
+      playback = { track: queuedTrack ?? track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
       try { await playerAudio.load(track); await playerAudio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
     }
