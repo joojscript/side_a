@@ -35,7 +35,17 @@ export function connect(config: SideAConfig = defaultConfig) {
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
   const announce = (message: string, status = message) => {
     get('announcement').textContent = message
-    get('live-status').textContent = status
+    const statusElement = get('live-status')
+    const statusWindow = statusElement.parentElement!
+    statusElement.textContent = status.toUpperCase()
+    statusWindow.classList.remove('is-overflowing')
+    requestAnimationFrame(() => {
+      const overflow = statusElement.scrollWidth - statusWindow.clientWidth
+      if (overflow > 0) {
+        statusWindow.style.setProperty('--status-overflow', `${overflow}px`)
+        statusWindow.classList.add('is-overflowing')
+      }
+    })
   }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
 
