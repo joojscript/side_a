@@ -3,6 +3,7 @@ import type { Song } from '../music/domain'
 import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
+import { defaultConfig, type SideAConfig } from './config'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
 type Score = { song: Song; points: number; date: Date }
@@ -14,7 +15,7 @@ const exampleDate = (daysAgo: number) => {
 }
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function connect() {
+export function connect(config: SideAConfig = defaultConfig) {
   const get = (id: string) => document.getElementById(id)!
   const scores: Score[] = [
     { song: songs[1], points: 96, date: exampleDate(2) },
@@ -27,7 +28,7 @@ export function connect() {
   const localUrls = new Set<string>()
   const audio = new BrowserAudioPlayer()
   let importInProgress = false
-  let karaoke = false
+  let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
   let scope: 'global' | 'song' = 'global'
   let index = 0
@@ -35,12 +36,16 @@ export function connect() {
   let playback: Playback | undefined
   let result: Score | undefined
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => karaoke ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const announce = (message: string, status = message) => {
+    get('announcement').textContent = message
+    const liveStatus = document.getElementById('live-status')
+    if (liveStatus) liveStatus.textContent = status
+  }
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
-  const announce = (message: string) => { get('announcement').textContent = message }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
 
   function drawPlayer() {
@@ -174,7 +179,7 @@ export function connect() {
   const importButton = get('import-songs')
   const fileInput = get('song-files') as HTMLInputElement
   get('fetch-songs').addEventListener('click', async () => {
-    announce('Fetching catalog sources in parallel…')
+    announce('Fetching catalog sources in parallel…', 'Fetching songs')
     const queries = ['classic rock', 'jazz standards']
     const providers = [new ItunesMetadataEnricher(), new MusicBrainzEnricher()]
     const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
@@ -189,7 +194,7 @@ export function connect() {
   fileInput.addEventListener('change', async () => {
     if (importInProgress) return
     importInProgress = true
-    announce('Scanning local music…')
+    announce('Scanning local music…', 'Scanning music')
     try {
       const files = Array.from(fileInput.files ?? []).filter(file => file.size > 0)
       const source = { select: async () => files.map(file => ({ file, relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath })) }
@@ -203,7 +208,7 @@ export function connect() {
         if (song.audioUrl?.startsWith('blob:')) localUrls.add(song.audioUrl)
         draw()
       })
-      announce(`Imported ${result.imported} local track${result.imported === 1 ? '' : 's'}. Metadata providers were queried in parallel.`)
+      announce(`Imported ${result.imported} local track${result.imported === 1 ? '' : 's'}. Metadata providers were queried in parallel.`, 'Music ready')
     } finally { importInProgress = false; fileInput.value = '' }
   })
 

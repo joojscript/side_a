@@ -203,6 +203,8 @@
   .score-note { padding: 3px 13px; }
   .score-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .score-row > span:nth-child(2) { display: grid; }
+  .live-status { display: inline-flex; align-items: center; min-width: 0; }
+  .live-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .footer { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 8px; font-weight: 500; color: var(--soft); }
   .footer .lamp { margin-right: 4px; vertical-align: 1px; }
   @media (max-width: 750px) {

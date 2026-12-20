@@ -1,5 +1,6 @@
 import type { Song } from '../music/domain'
 export type { Song } from '../music/domain'
+import { defaultConfig, type SideAConfig } from './config'
 
 export const songs: Song[] = [
   { id: 'demo-great-balls', title: 'Great Balls of Fire', artist: 'Jerry Lee Lewis', year: 1957, duration: 111, art: 0, karaoke: true, source: 'demo' },
@@ -46,7 +47,7 @@ export const hints = (mode: boolean, view: string) => {
   return key('↑ ↓', 'Browse') + key('↵', 'Add to queue') + key('Space', 'Play / Pause') + key('X', 'Stop')
 }
 
-export const cabinet = () => `
+export const cabinet = (config: SideAConfig = defaultConfig) => `
   <div class="machine">
     <span class="neon neon-left" aria-hidden="true"></span><span class="neon neon-right" aria-hidden="true"></span>
     <main class="console">
@@ -86,7 +87,7 @@ export const cabinet = () => `
           </section>
         </aside>
       </div>
-      <footer class="footer"><span><i class="lamp"></i> SYSTEM READY</span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span>MODEL SA–01</span></footer>
+      <footer class="footer"><span class="live-status" aria-live="polite"><i class="lamp"></i> <span id="live-status">Ready</span></span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span>MODEL ${config.model}</span></footer>
       <div id="announcement" class="sr-only" aria-live="polite"></div>
     </main>
   </div>`
