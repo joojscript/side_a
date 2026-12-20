@@ -5,8 +5,9 @@ import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog } from '../music/catalog'
 import { defaultConfig, type SideAConfig } from './config'
+import QRCode from 'qrcode'
 
-type View = 'library' | 'queue' | 'playing' | 'scores'
+type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores'
 type Score = { song: Song; points: number; date: Date }
 type Playback = { track: Song; elapsed: number; state: 'playing' | 'paused' | 'stopped' }
 const exampleDate = (daysAgo: number) => {
@@ -38,6 +39,18 @@ export function connect(config: SideAConfig = defaultConfig) {
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
+  const remoteUrl = `${window.location.origin}${window.location.pathname.replace(/\/?$/, '/remote/')}`
+  const remotePanel = () => get('remote-panel')
+  const renderRemote = async () => {
+    const panel = remotePanel()
+    if (!panel) return
+    panel.innerHTML = `<h2 class="section-label">${icon('remote')} REMOTE CONTROL <span class="counter">LAN READY</span></h2><div class="remote-content"><div class="remote-qr"><div class="qr-loading">GENERATING LINK…</div></div><div class="remote-copy"><span class="accent remote-kicker">SCAN TO CONNECT</span><h3>Control The Side A</h3><p>Use your phone as a wireless controller while connected to the same network.</p><code>${remoteUrl}</code><small>Keyboard, queue controls, ratings, and more are coming to the remote.</small></div></div>`
+    try {
+      const qr = await QRCode.toDataURL(remoteUrl, { width: 180, margin: 1, color: { dark: '#141812', light: '#f7e5bc' } })
+      const image = panel.querySelector('.remote-qr')
+      if (image) image.innerHTML = `<img src="${qr}" alt="QR code for the Side A remote control" /><span>OPEN ON YOUR DEVICE</span>`
+    } catch { announce('Remote link could not be generated', 'REMOTE ERROR') }
+  }
   const announce = (message: string, status = message) => {
     get('announcement').textContent = message
     const statusElement = get('live-status')
@@ -113,6 +126,12 @@ export function connect(config: SideAConfig = defaultConfig) {
           isQueue ? 0 : queue().filter(item => item === song).length,
           karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined)).join('')}
         </ul>` : emptyMessage
+    } else if (view === 'remote') {
+      heading = 'Remote Control'
+      kicker = '04 / REMOTE CONTROL'
+      count = 'LAN READY'
+      body.innerHTML = '<div id="remote-panel" class="remote-panel panel" aria-label="Remote control"></div>'
+      void renderRemote()
     } else if (view === 'scores') {
       const rows = ranking()
       heading = 'Karaoke scoreboard'
@@ -291,7 +310,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
     const key = event.key.toLowerCase()
-    if (!['1', '2', '3', '4', 'k', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return
+    if (!['1', '2', '3', '4', '5', 'k', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return
     event.preventDefault()
     if (event.repeat && !key.startsWith('arrow')) return
 
@@ -306,7 +325,8 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
-    else if (key === '4' && karaoke) open('scores')
+    else if (key === '4') open('remote')
+    else if (key === '5' && karaoke) open('scores')
     else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {

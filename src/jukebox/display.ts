@@ -13,6 +13,7 @@ const paths = {
   queue: '<path d="M3 6h14M3 12h14M3 18h10m4-3 4 3-4 3z"/>',
   music: '<path d="M9 18V5l11-3v13M9 18c0 3-6 4-6 1s6-4 6-1Zm11-3c0 3-6 4-6 1s6-4 6-1Z"/>',
   mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>',
+  remote: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h3v3H7zm7 0h3v3h-3zM7 14h3v3H7zm7 1h3m-3 2h3M12 7v4m-2 1h7"/>',
   score: '<path d="M8 3h8v6a4 4 0 0 1-8 0zM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v6m-4 2h8"/>',
   spark: '<path d="M12 1c0 7-4 11-11 11 7 0 11 4 11 11 0-7 4-11 11-11-7 0-11-4-11-11Z" fill="currentColor" stroke="none"/>',
 }
@@ -60,6 +61,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => `
             <span id="view-count" class="counter">08 TRACKS</span><button id="import-songs" class="import-button" type="button">＋ IMPORT MUSIC</button><button id="fetch-songs" class="import-button" type="button">↗ FETCH SOURCES</button><input id="song-files" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.webm,.flac" multiple aria-label="Choose audio files" />
           </div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0)).join('')}</ul></div>
+          <div id="remote-panel" class="remote-panel panel" aria-label="Remote control" hidden></div>
           <div class="key-strip" id="hints" aria-label="Keyboard controls">${hints(false, 'library')}</div>
         </section>
         <aside class="side-stack" aria-label="Player and cabinet menu">
@@ -89,5 +91,6 @@ export const menu = (karaoke: boolean, view: string) => [
   ['1', 'library', karaoke ? 'Karaoke library' : 'Music library'],
   ['2', 'queue', 'Play queue'],
   ['3', 'playing', 'Now playing'],
-  ...(karaoke ? [['4', 'scores', 'Scoreboard']] : []),
+  ['4', 'remote', 'Remote Control'],
+  ...(karaoke ? [['5', 'scores', 'Scoreboard']] : []),
 ].map(([shortcut, name, label]) => `<li ${name === view ? 'aria-current="page" class="current"' : ''}><kbd>${shortcut}</kbd><span>${label}</span>${name === view ? '<span class="menu-arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')

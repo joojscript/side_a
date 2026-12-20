@@ -1,0 +1,27 @@
+---
+import '../index.css'
+import '../jukebox/cabinet.css'
+---
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="description" content="The Side A remote control." /><title>The Side A · Remote</title></head>
+  <body>
+    <main class="remote-app">
+      <div class="remote-device">
+        <div class="brand-over"><i></i> HIGH FIDELITY MUSIC SYSTEM <i></i></div>
+        <div class="brand"><span>✦</span><h1>THE SIDE A</h1><span>✦</span></div>
+        <div class="brand-under"><i></i> REMOTE CONTROL <i></i></div>
+        <section class="remote-now panel"><span class="section-label accent">NOW PLAYING</span><strong id="remote-track">Ready to play</strong><small id="remote-artist">Connect to a Side A cabinet</small></section>
+        <div class="remote-actions"><button type="button" data-action="previous">← PREVIOUS</button><button type="button" data-action="next">NEXT →</button></div>
+        <section class="remote-keyboard panel"><div class="section-label">KEYBOARD <span class="counter">QWERTY</span></div><div class="keyboard" aria-label="Remote keyboard">${['Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L','Z','X','C','V','B','N','M'].map(key => `<button type="button" data-key="${key}">${key}</button>`).join('')}</div></section>
+        <div class="remote-actions"><button type="button" data-action="queue">＋ ADD TO QUEUE</button><button type="button" data-action="rate" disabled>☆ RATE SINGER</button></div>
+        <p class="remote-note">Connected over your local network · Singer ratings unlock in karaoke mode</p>
+      </div>
+    </main>
+    <script>
+      const announce = (text) => { document.querySelector('.remote-note').textContent = text }
+      document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => announce(`${button.textContent.trim()} sent to the cabinet`)))
+      document.querySelectorAll('[data-key]').forEach(button => button.addEventListener('click', () => announce(`Key ${button.dataset.key} sent to the cabinet`)))
+    </script>
+  </body>
+</html>
