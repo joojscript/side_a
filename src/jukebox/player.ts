@@ -1,4 +1,5 @@
 import { art, clock, hints, icon, menu, number, songs, songRow, type Song } from './display'
+import { defaultConfig, type SideAConfig } from './config'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
 type Score = { song: Song; points: number; date: Date }
@@ -10,7 +11,7 @@ const exampleDate = (daysAgo: number) => {
 }
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function connect() {
+export function connect(config: SideAConfig = defaultConfig) {
   const get = (id: string) => document.getElementById(id)!
   const scores: Score[] = [
     { song: songs[1], points: 96, date: exampleDate(2) },
@@ -19,7 +20,7 @@ export function connect() {
     { song: songs[1], points: 84, date: exampleDate(8) },
   ]
   const queues: [Song[], Song[]] = [[], []]
-  let karaoke = false
+  let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
   let scope: 'global' | 'song' = 'global'
   let index = 0
@@ -27,7 +28,7 @@ export function connect() {
   let playback: Playback | undefined
   let result: Score | undefined
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => karaoke ? songs.filter(song => song.karaoke) : songs
+  const library = () => karaoke && config.karaokeEnabled ? songs.filter(song => song.karaoke) : songs
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
@@ -161,6 +162,10 @@ export function connect() {
 
     if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
+      if (!config.karaokeEnabled) {
+        announce('Karaoke mode is disabled in config.json')
+        return
+      }
       karaoke = !karaoke
       playback = undefined
       result = undefined
@@ -171,7 +176,7 @@ export function connect() {
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
     else if (key === '4' && karaoke) open('scores')
-    else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
+    else if (key === 'd' && config.demoPlayback && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
       playback.elapsed = 0

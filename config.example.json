@@ -1,0 +1,9 @@
+{
+  "appName": "THE SIDE A",
+  "model": "SA–01",
+  "songsDirectory": "./songs",
+  "audioDirectory": "./audio",
+  "karaokeEnabled": true,
+  "demoPlayback": true,
+  "defaultMode": "jukebox"
+}
