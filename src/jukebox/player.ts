@@ -37,15 +37,25 @@ export function connect(config: SideAConfig = defaultConfig) {
   let result: Score | undefined
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
-  const announce = (message: string, status = message) => {
-    get('announcement').textContent = message
-    const liveStatus = document.getElementById('live-status')
-    if (liveStatus) liveStatus.textContent = status
-  }
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
+  const announce = (message: string, status = message) => {
+    get('announcement').textContent = message
+    const statusElement = get('live-status')
+    if (!statusElement) return
+    const statusWindow = statusElement.parentElement!
+    statusElement.textContent = status.toUpperCase()
+    statusWindow.classList.remove('is-overflowing')
+    requestAnimationFrame(() => {
+      const overflow = statusElement.scrollWidth - statusWindow.clientWidth
+      if (overflow > 0) {
+        statusWindow.style.setProperty('--status-overflow', `${overflow}px`)
+        statusWindow.classList.add('is-overflowing')
+      }
+    })
+  }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
 
   function drawPlayer() {

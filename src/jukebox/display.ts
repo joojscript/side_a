@@ -87,7 +87,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => `
           </section>
         </aside>
       </div>
-      <footer class="footer"><span class="live-status" aria-live="polite"><i class="lamp"></i> <span id="live-status">Ready</span></span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span>MODEL ${config.model}</span></footer>
+      <footer class="footer"><span class="live-status" aria-live="polite"><i class="lamp"></i> <span class="live-status-window"><span id="live-status">READY</span></span></span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span class="footer-model">MODEL ${config.model}</span></footer>
       <div id="announcement" class="sr-only" aria-live="polite"></div>
     </main>
   </div>`
