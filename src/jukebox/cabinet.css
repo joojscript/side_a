@@ -162,6 +162,9 @@
   .side-stack { display: flex; flex-direction: column; gap: 12px; }
   .side-stack h2 { min-height: 37px; padding: 7px 11px; border-radius: 4px 4px 0 0; }
   .side-stack h2 .counter { margin-left: auto; }
+  .audio-status { margin-left: auto; color: var(--soft); font: 10px var(--mono); letter-spacing: .08em; }
+  .status.panel.is-listening .audio-status { color: var(--accent); text-shadow: 0 0 8px var(--glow); }
+  .status.panel.is-listening .disc { box-shadow: 0 0 0 1px var(--accent), 0 0 15px var(--glow); }
   .player-content, .queue-content { padding: 12px; }
   .player-song { display: flex; align-items: center; gap: 11px; }
   .player-song > div:last-child, .queue-empty { display: grid; gap: 3px; }

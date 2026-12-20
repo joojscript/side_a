@@ -1,4 +1,5 @@
 import { art, clock, hints, icon, menu, number, songs, songRow, type Song } from './display'
+import { LocalKaraokeEngine, type AudioPipelineSnapshot } from './audio-engine'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
 type Score = { song: Song; points: number; date: Date }
@@ -26,6 +27,8 @@ export function connect() {
   let libraryIndex = 0
   let playback: Playback | undefined
   let result: Score | undefined
+  const audio = new LocalKaraokeEngine()
+  let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [] }
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke ? songs.filter(song => song.karaoke) : songs
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
@@ -34,6 +37,17 @@ export function connect() {
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
   const announce = (message: string) => { get('announcement').textContent = message }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
+  audio.onChange(drawAudioState)
+  const drawAudioState = (snapshot: AudioPipelineSnapshot) => {
+    audioSnapshot = snapshot
+    const status = get('audio-status')
+    if (status) status.textContent = snapshot.state === 'listening' ? 'LOCAL MIC · LISTENING' : snapshot.state === 'error' ? snapshot.error ?? 'MIC ERROR' : snapshot.state.toUpperCase()
+    const panel = get('audio-panel')
+    if (panel) {
+      panel.classList.toggle('is-listening', snapshot.state === 'listening')
+      panel.setAttribute('aria-label', snapshot.singers.length ? snapshot.singers.map((singer) => `${singer.name}: ${singer.score} points`).join(', ') : 'Local microphone analysis is idle')
+    }
+  }
 
   function drawPlayer() {
     const song = playback?.track
@@ -87,7 +101,7 @@ export function connect() {
         <h3>${result.song.title}</h3><p>${dateFormat.format(result.date)} · Demo result</p><p>Saved to the scoreboard for this session.</p></div>` :
         `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
         <h3>${track?.title ?? 'Ready when you are'}</h3><p>${track ? `${track.artist} · ${track.year}` : 'Select a song or start the queue.'}</p>
-        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">Demo playback · no audio${karaoke ? ' or microphone' : ''}</p></div>`
+        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">${karaoke && audioSnapshot.state === 'listening' ? `${audioSnapshot.singers.map((singer) => `${singer.name}: ${singer.score}`).join(' · ') || 'Listening for singers'}` : `Demo playback · no audio${karaoke ? ' or microphone' : ''}`}</p></div>`
     }
 
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? 'KARAOKE MODE' : 'JUKEBOX MODE'}`
@@ -121,7 +135,7 @@ export function connect() {
     announce(get('view-title').textContent ?? '')
   }
 
-  function togglePlay() {
+  async function togglePlay() {
     result = undefined
     if (playback) {
       playback.state = playback.state === 'playing' ? 'paused' : 'playing'
@@ -129,6 +143,8 @@ export function connect() {
       playback = { track: queue().shift() ?? selectedSong(), elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     }
+    if (karaoke && playback.state === 'playing') await audio.start([], ['Maya', 'Jules', 'Rin'])
+    if (karaoke && playback.state === 'paused') audio.stop()
     announce(`${playerState()}: ${playback.track.title}`)
     draw()
   }
@@ -136,7 +152,9 @@ export function connect() {
   function finish() {
     if (!playback) return
     if (karaoke) {
-      result = { song: playback.track, points: 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
+      audio.stop()
+      const liveScore = audioSnapshot.singers[0]?.score
+      result = { song: playback.track, points: liveScore && liveScore > 0 ? liveScore : 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
       scores.push(result)
       playback = undefined
       open('playing')
