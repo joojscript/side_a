@@ -1,4 +1,9 @@
-import { art, clock, hints, icon, menu, number, songs, songRow, type Song } from './display'
+import { art, clock, hints, icon, menu, number, songs, songRow } from './display'
+import type { Song } from '../music/domain'
+import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
+import { importSongs } from '../music/library'
+import { MusicBrainzEnricher } from '../music/remote'
+import { defaultConfig, type SideAConfig } from './config'
 import { LocalKaraokeEngine, type AudioPipelineSnapshot } from './audio-engine'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
@@ -11,7 +16,7 @@ const exampleDate = (daysAgo: number) => {
 }
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function connect() {
+export function connect(config: SideAConfig = defaultConfig) {
   const get = (id: string) => document.getElementById(id)!
   const scores: Score[] = [
     { song: songs[1], points: 96, date: exampleDate(2) },
@@ -20,7 +25,11 @@ export function connect() {
     { song: songs[1], points: 84, date: exampleDate(8) },
   ]
   const queues: [Song[], Song[]] = [[], []]
-  let karaoke = false
+  const librarySongs: Song[] = [...songs]
+  const localUrls = new Set<string>()
+  const playerAudio = new BrowserAudioPlayer()
+  let importInProgress = false
+  let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
   let scope: 'global' | 'song' = 'global'
   let index = 0
@@ -30,14 +39,17 @@ export function connect() {
   const audio = new LocalKaraokeEngine()
   let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => karaoke ? songs.filter(song => song.karaoke) : songs
+  const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const announce = (message: string, status = message) => {
+    get('announcement').textContent = message
+    const liveStatus = document.getElementById('live-status')
+    if (liveStatus) liveStatus.textContent = status
+  }
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
-  const announce = (message: string) => { get('announcement').textContent = message }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
-  audio.onChange(drawAudioState)
   const drawAudioState = (snapshot: AudioPipelineSnapshot) => {
     audioSnapshot = snapshot
     const status = get('audio-status')
@@ -48,7 +60,7 @@ export function connect() {
       panel.setAttribute('aria-label', snapshot.singers.length ? snapshot.singers.map((singer) => `${singer.name}: ${singer.score} points`).join(', ') : 'Local microphone analysis is idle')
     }
   }
-
+  audio.onChange(drawAudioState)
   function drawPlayer() {
     const song = playback?.track
     const elapsed = playback?.elapsed ?? 0
@@ -138,14 +150,18 @@ export function connect() {
   async function togglePlay() {
     result = undefined
     if (playback) {
-      playback.state = playback.state === 'playing' ? 'paused' : 'playing'
+      if (playback.state === 'playing') { playerAudio.pause(); playback.state = 'paused' }
+      else { try { await playerAudio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
     } else {
-      playback = { track: queue().shift() ?? selectedSong(), elapsed: 0, state: 'playing' }
+      const track = queue().shift() ?? selectedSong()
+      if (!track) return
+      playback = { track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
+      try { await playerAudio.load(track); await playerAudio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
     }
-    if (karaoke && playback.state === 'playing') await audio.start([], ['Maya', 'Jules', 'Rin'])
-    if (karaoke && playback.state === 'paused') audio.stop()
-    announce(`${playerState()}: ${playback.track.title}`)
+    if (playback && karaoke && playback.state === 'playing') await audio.start([], ['Maya', 'Jules', 'Rin'])
+    if (playback && karaoke && playback.state === 'paused') audio.stop()
+    if (playback) announce(`${playerState()}: ${playback.track.title}`)
     draw()
   }
 
@@ -163,9 +179,55 @@ export function connect() {
     }
     const next = queue().shift()
     playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
+    if (next) void playerAudio.load(next).then(() => playerAudio.play()).catch(() => announce(`Unable to play ${next.title}.`))
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     draw()
   }
+
+  playerAudio.subscribe(event => {
+    if (!playback) return
+    if (event.type === 'time') { playback.elapsed = event.elapsed; if (event.duration && !playback.track.duration) playback.track.duration = event.duration }
+    if (event.type === 'state') playback.state = event.state
+    if (event.type === 'error') { playback.state = 'stopped'; announce(event.message) }
+    if (event.type === 'ended') finish()
+    draw()
+  })
+
+  const importButton = get('import-songs')
+  const fileInput = get('song-files') as HTMLInputElement
+  get('fetch-songs').addEventListener('click', async () => {
+    announce('Fetching catalog sources in parallel…', 'Fetching songs')
+    const queries = ['classic rock', 'jazz standards']
+    const providers = [new ItunesMetadataEnricher(), new MusicBrainzEnricher()]
+    const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
+    const fetched = results.flatMap(result => result.status === 'fulfilled' && result.value?.title ? [result.value] : [])
+    fetched.forEach((metadata, offset) => {
+      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: undefined, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
+      if (!librarySongs.some(song => song.id === remoteSong.id)) { librarySongs.push(remoteSong); draw() }
+    })
+    announce(`Fetched ${fetched.length} records; each provider was allowed to fail independently.`)
+  })
+  importButton.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', async () => {
+    if (importInProgress) return
+    importInProgress = true
+    announce('Scanning local music…', 'Scanning music')
+    try {
+      const files = Array.from(fileInput.files ?? []).filter(file => file.size > 0)
+      const source = { select: async () => files.map(file => ({ file, relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath })) }
+      const result = await importSongs({ source, reader: new BrowserMetadataReader(), enrichers: [new ItunesMetadataEnricher(), new MusicBrainzEnricher()] }, song => {
+        const existing = librarySongs.findIndex(item => item.id === song.id)
+        if (existing >= 0) {
+          const previous = librarySongs[existing]
+          if (previous.audioUrl?.startsWith('blob:') && previous.audioUrl !== song.audioUrl) URL.revokeObjectURL(previous.audioUrl)
+          librarySongs[existing] = song
+        } else librarySongs.push(song)
+        if (song.audioUrl?.startsWith('blob:')) localUrls.add(song.audioUrl)
+        draw()
+      })
+      announce(`Imported ${result.imported} local track${result.imported === 1 ? '' : 's'}. Metadata providers were queried in parallel.`, 'Music ready')
+    } finally { importInProgress = false; fileInput.value = '' }
+  })
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
@@ -189,6 +251,7 @@ export function connect() {
     else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
+      audio.stop()
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
@@ -216,16 +279,9 @@ export function connect() {
     }
   })
 
-  window.setInterval(() => {
-    if (playback?.state !== 'playing') return
-    playback.elapsed++
-    if (playback.elapsed >= playback.track.duration) finish()
-    else {
-      drawPlayer()
-      const time = document.getElementById('play-time')
-      if (time) time.textContent = `${clock(playback.elapsed)} / ${clock(playback.track.duration)}`
-    }
-  }, 1000)
-
   draw()
+  window.addEventListener('beforeunload', () => {
+    audio.dispose()
+    localUrls.forEach(url => URL.revokeObjectURL(url))
+  }, { once: true })
 }
