@@ -8,7 +8,8 @@
     "build": "astro build",
     "dev:astro": "astro dev",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "test": "vitest run"
   },
   "dependencies": {
     "astro": "^5.18.0",
@@ -24,6 +25,7 @@
     "@tailwindcss/vite": "^4.0.0",
     "oxfmt": "^0.76.0",
     "typescript": "^5.7.0",
-    "vite": "^8.1.7"
+    "vite": "^8.1.7",
+    "vitest": "^3.2.4"
   }
 }
