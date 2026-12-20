@@ -30,7 +30,7 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ 
 
 export const songRow = (song: Song, index: number, selected: boolean, queued = 0, best?: number) => `
   <li id="track-${index}" role="option" aria-selected="${selected}" class="track ${selected ? 'is-selected' : ''}">
-    <span class="track-index">${selected ? '<span aria-hidden="true">▸</span>' : number(index)}</span>${song.artworkUrl ? `<img class="sleeve" src="${escapeHtml(song.artworkUrl)}" alt="" loading="lazy" />` : art(song)}
+    <span class="track-index">${selected ? '<span aria-hidden="true">▸</span>' : number(index)}</span><span class="artwork-frame">${art(song)}${song.artworkUrl ? `<img class="sleeve artwork-image" src="${escapeHtml(song.artworkUrl)}" alt="" loading="lazy" onload="this.classList.add('is-loaded')" />` : ''}</span>
     <span class="track-text"><strong>${escapeHtml(song.title)}</strong><small>${escapeHtml(song.artist)}${song.album ? ` <span>·</span> ${escapeHtml(song.album)}` : ''} <span>·</span> ${song.year ?? '—'}${song.source === 'local' ? ' · LOCAL' : song.source === 'remote' ? ' · ONLINE' : ''}</small></span>
     <span class="track-end">${best !== undefined ? `<small class="row-best">${best} pts</small>` : ''}${queued ? `<small class="row-best">+${queued}</small>` : ''}<time>${clock(song.duration)}</time></span>
   </li>`

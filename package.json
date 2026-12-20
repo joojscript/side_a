@@ -10,7 +10,7 @@
     "preview": "astro preview",
     "desktop:sync": "pnpm build && pnpm exec cap sync electron",
     "desktop:open": "pnpm desktop:sync && pnpm exec cap open electron",
-    "desktop:run": "pnpm desktop:sync && pnpm --dir electron start",
+    "desktop:run": "pnpm desktop:sync && pnpm --dir electron run electron:start-live",
     "cap:copy": "pnpm exec cap copy electron",
     "format": "oxfmt",
     "test": "vitest run",

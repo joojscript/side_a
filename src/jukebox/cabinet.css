@@ -4,6 +4,8 @@
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .player-song .disc { overflow: hidden; }
   .player-song .disc img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .player-song .disc .artwork-image { position: absolute; inset: 0; opacity: 0; transition: opacity 180ms ease; }
+  .player-song .disc .artwork-image.is-loaded { opacity: 1; }
   .track .sleeve { object-fit: cover; }
   .machine {
     --cream: #f7e5bc;
@@ -154,6 +156,10 @@
   .track-index { color: var(--brass); text-align: center; font: 500 14px var(--mono); }
   .is-selected .track-index { color: var(--accent); font-size: 20px; }
   .sleeve { display: block; width: 100%; border: 1px solid #bd9a6570; border-radius: 2px; }
+  .artwork-frame { position: relative; display: block; width: 100%; aspect-ratio: 1; min-width: 0; }
+  .artwork-frame > .sleeve { position: absolute; inset: 0; height: 100%; }
+  .artwork-frame > .artwork-image { opacity: 0; transition: opacity 180ms ease; }
+  .artwork-frame > .artwork-image.is-loaded { opacity: 1; }
   .track-text { display: grid; min-width: 0; }
   .track strong, .score-row strong, .player-song strong, .queue-content strong {
     font: 600 21px/1.04 var(--condensed);
@@ -178,6 +184,8 @@
   .player-song { display: flex; align-items: center; gap: 11px; }
   .player-song > div:last-child, .queue-empty { display: grid; gap: 3px; }
   .disc {
+    position: relative;
+    overflow: hidden;
     flex: 0 0 46px;
     height: 46px;
     display: grid;

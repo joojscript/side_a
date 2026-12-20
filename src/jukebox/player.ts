@@ -85,7 +85,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const duration = song?.duration ?? 0
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
-      <div class="player-song"><div class="disc" aria-hidden="true">${song?.artworkUrl ? `<img src="${song.artworkUrl}" alt="" />` : '<i></i>'}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
+      <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${song.artworkUrl}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
       <div class="meter" aria-hidden="true"><i style="width:${progress}%"></i></div>
       <div class="player-meta"><span>${clock(elapsed)} / ${clock(duration)}</span><span><i></i> ${playerState()}</span></div>`
   }
