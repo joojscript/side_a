@@ -1,4 +1,8 @@
-import { art, clock, hints, icon, menu, number, songs, songRow, type Song } from './display'
+import { art, clock, hints, icon, menu, number, songs, songRow } from './display'
+import type { Song } from '../music/domain'
+import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
+import { importSongs } from '../music/library'
+import { MusicBrainzEnricher } from '../music/remote'
 import { defaultConfig, type SideAConfig } from './config'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
@@ -20,6 +24,10 @@ export function connect(config: SideAConfig = defaultConfig) {
     { song: songs[1], points: 84, date: exampleDate(8) },
   ]
   const queues: [Song[], Song[]] = [[], []]
+  const librarySongs: Song[] = [...songs]
+  const localUrls = new Set<string>()
+  const audio = new BrowserAudioPlayer()
+  let importInProgress = false
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
   let scope: 'global' | 'song' = 'global'
@@ -28,15 +36,16 @@ export function connect(config: SideAConfig = defaultConfig) {
   let playback: Playback | undefined
   let result: Score | undefined
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => karaoke && config.karaokeEnabled ? songs.filter(song => song.karaoke) : songs
+  const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const announce = (message: string, status = message) => {
+    get('announcement').textContent = message
+    const liveStatus = document.getElementById('live-status')
+    if (liveStatus) liveStatus.textContent = status
+  }
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
-  const announce = (message: string, status = message) => {
-    get('announcement').textContent = message
-    get('live-status').textContent = status
-  }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
 
   function drawPlayer() {
@@ -122,18 +131,22 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (view === 'scores') scope = 'global'
     index = next === 'library' ? libraryIndex : 0
     draw(true)
-    announce(get('view-title').textContent ?? '', next === 'library' ? 'Browsing records' : next === 'queue' ? 'Checking queue' : next === 'scores' ? 'Loading scores' : playback ? `Playing ${playback.track.title}` : 'Ready')
+    announce(get('view-title').textContent ?? '')
   }
 
-  function togglePlay() {
+  async function togglePlay() {
     result = undefined
     if (playback) {
-      playback.state = playback.state === 'playing' ? 'paused' : 'playing'
+      if (playback.state === 'playing') { audio.pause(); playback.state = 'paused' }
+      else { try { await audio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
     } else {
-      playback = { track: queue().shift() ?? selectedSong(), elapsed: 0, state: 'playing' }
+      const track = queue().shift() ?? selectedSong()
+      if (!track) return
+      playback = { track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
+      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
     }
-    announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? `Starting ${playback.track.title}` : `Pausing ${playback.track.title}`)
+    if (playback) announce(`${playerState()}: ${playback.track.title}`)
     draw()
   }
 
@@ -144,14 +157,60 @@ export function connect(config: SideAConfig = defaultConfig) {
       scores.push(result)
       playback = undefined
       open('playing')
-      announce(`Demo score: ${result.points} points for ${result.song.title}`, 'Saving score')
+      announce(`Demo score: ${result.points} points for ${result.song.title}`)
       return
     }
     const next = queue().shift()
     playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
+    if (next) void audio.load(next).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`))
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     draw()
   }
+
+  audio.subscribe(event => {
+    if (!playback) return
+    if (event.type === 'time') { playback.elapsed = event.elapsed; if (event.duration && !playback.track.duration) playback.track.duration = event.duration }
+    if (event.type === 'state') playback.state = event.state
+    if (event.type === 'error') { playback.state = 'stopped'; announce(event.message) }
+    if (event.type === 'ended') finish()
+    draw()
+  })
+
+  const importButton = get('import-songs')
+  const fileInput = get('song-files') as HTMLInputElement
+  get('fetch-songs').addEventListener('click', async () => {
+    announce('Fetching catalog sources in parallel…', 'Fetching songs')
+    const queries = ['classic rock', 'jazz standards']
+    const providers = [new ItunesMetadataEnricher(), new MusicBrainzEnricher()]
+    const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
+    const fetched = results.flatMap(result => result.status === 'fulfilled' && result.value?.title ? [result.value] : [])
+    fetched.forEach((metadata, offset) => {
+      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: undefined, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
+      if (!librarySongs.some(song => song.id === remoteSong.id)) { librarySongs.push(remoteSong); draw() }
+    })
+    announce(`Fetched ${fetched.length} records; each provider was allowed to fail independently.`)
+  })
+  importButton.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', async () => {
+    if (importInProgress) return
+    importInProgress = true
+    announce('Scanning local music…', 'Scanning music')
+    try {
+      const files = Array.from(fileInput.files ?? []).filter(file => file.size > 0)
+      const source = { select: async () => files.map(file => ({ file, relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath })) }
+      const result = await importSongs({ source, reader: new BrowserMetadataReader(), enrichers: [new ItunesMetadataEnricher(), new MusicBrainzEnricher()] }, song => {
+        const existing = librarySongs.findIndex(item => item.id === song.id)
+        if (existing >= 0) {
+          const previous = librarySongs[existing]
+          if (previous.audioUrl?.startsWith('blob:') && previous.audioUrl !== song.audioUrl) URL.revokeObjectURL(previous.audioUrl)
+          librarySongs[existing] = song
+        } else librarySongs.push(song)
+        if (song.audioUrl?.startsWith('blob:')) localUrls.add(song.audioUrl)
+        draw()
+      })
+      announce(`Imported ${result.imported} local track${result.imported === 1 ? '' : 's'}. Metadata providers were queried in parallel.`, 'Music ready')
+    } finally { importInProgress = false; fileInput.value = '' }
+  })
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
@@ -162,27 +221,24 @@ export function connect(config: SideAConfig = defaultConfig) {
 
     if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
-      if (!config.karaokeEnabled) {
-        announce('Karaoke mode is disabled in config.json')
-        return
-      }
       karaoke = !karaoke
       playback = undefined
       result = undefined
       libraryIndex = 0
       open('library')
-      announce(karaoke ? 'Karaoke mode' : 'Jukebox mode', karaoke ? 'Switching to karaoke' : 'Switching to jukebox')
+      announce(karaoke ? 'Karaoke mode' : 'Jukebox mode')
     } else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
     else if (key === '4' && karaoke) open('scores')
-    else if (key === 'd' && config.demoPlayback && karaoke && view === 'playing' && playback?.state === 'playing') finish()
+    else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
+      audio.stop()
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
-      announce('Playback stopped', 'Stopping playback')
+      announce('Playback stopped')
     } else if (key === 'arrowup' || key === 'arrowdown') {
       const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : 0
       if (!length) return
@@ -197,25 +253,18 @@ export function connect(config: SideAConfig = defaultConfig) {
       const song = selectedSong()
       queue().push(song)
       draw()
-      announce(`${song.title} added to queue. ${queue().length} tracks queued.`, `Adding ${song.title}`)
+      announce(`${song.title} added to queue. ${queue().length} tracks queued.`)
     } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {
       const [removed] = queue().splice(index, 1)
       index = Math.max(0, Math.min(index, queue().length - 1))
       draw(true)
-      announce(`${removed.title} removed from queue`, `Removing ${removed.title}`)
+      announce(`${removed.title} removed from queue`)
     }
   })
 
-  window.setInterval(() => {
-    if (playback?.state !== 'playing') return
-    playback.elapsed++
-    if (playback.elapsed >= playback.track.duration) finish()
-    else {
-      drawPlayer()
-      const time = document.getElementById('play-time')
-      if (time) time.textContent = `${clock(playback.elapsed)} / ${clock(playback.track.duration)}`
-    }
-  }, 1000)
-
   draw()
+  window.addEventListener('beforeunload', () => {
+    audio.dispose()
+    localUrls.forEach(url => URL.revokeObjectURL(url))
+  }, { once: true })
 }
