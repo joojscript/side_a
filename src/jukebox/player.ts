@@ -32,7 +32,10 @@ export function connect() {
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
-  const announce = (message: string) => { get('announcement').textContent = message }
+  const announce = (message: string, status = message) => {
+    get('announcement').textContent = message
+    get('live-status').textContent = status
+  }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
 
   function drawPlayer() {
@@ -118,7 +121,7 @@ export function connect() {
     if (view === 'scores') scope = 'global'
     index = next === 'library' ? libraryIndex : 0
     draw(true)
-    announce(get('view-title').textContent ?? '')
+    announce(get('view-title').textContent ?? '', next === 'library' ? 'Browsing records' : next === 'queue' ? 'Checking queue' : next === 'scores' ? 'Loading scores' : playback ? `Playing ${playback.track.title}` : 'Ready')
   }
 
   function togglePlay() {
@@ -129,7 +132,7 @@ export function connect() {
       playback = { track: queue().shift() ?? selectedSong(), elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     }
-    announce(`${playerState()}: ${playback.track.title}`)
+    announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? `Starting ${playback.track.title}` : `Pausing ${playback.track.title}`)
     draw()
   }
 
@@ -140,7 +143,7 @@ export function connect() {
       scores.push(result)
       playback = undefined
       open('playing')
-      announce(`Demo score: ${result.points} points for ${result.song.title}`)
+      announce(`Demo score: ${result.points} points for ${result.song.title}`, 'Saving score')
       return
     }
     const next = queue().shift()
@@ -163,7 +166,7 @@ export function connect() {
       result = undefined
       libraryIndex = 0
       open('library')
-      announce(karaoke ? 'Karaoke mode' : 'Jukebox mode')
+      announce(karaoke ? 'Karaoke mode' : 'Jukebox mode', karaoke ? 'Switching to karaoke' : 'Switching to jukebox')
     } else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
@@ -174,7 +177,7 @@ export function connect() {
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
-      announce('Playback stopped')
+      announce('Playback stopped', 'Stopping playback')
     } else if (key === 'arrowup' || key === 'arrowdown') {
       const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : 0
       if (!length) return
@@ -189,12 +192,12 @@ export function connect() {
       const song = selectedSong()
       queue().push(song)
       draw()
-      announce(`${song.title} added to queue. ${queue().length} tracks queued.`)
+      announce(`${song.title} added to queue. ${queue().length} tracks queued.`, `Adding ${song.title}`)
     } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {
       const [removed] = queue().splice(index, 1)
       index = Math.max(0, Math.min(index, queue().length - 1))
       draw(true)
-      announce(`${removed.title} removed from queue`)
+      announce(`${removed.title} removed from queue`, `Removing ${removed.title}`)
     }
   })
 

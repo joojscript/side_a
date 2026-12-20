@@ -82,7 +82,7 @@ export const cabinet = () => `
           </section>
         </aside>
       </div>
-      <footer class="footer"><span><i class="lamp"></i> SYSTEM READY</span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span>MODEL SA–01</span></footer>
+      <footer class="footer"><span class="live-status" aria-live="polite"><i class="lamp"></i> <span id="live-status">Ready</span></span><span class="footer-center">KEYBOARD CONTROL ONLY</span><span>MODEL SA–01</span></footer>
       <div id="announcement" class="sr-only" aria-live="polite"></div>
     </main>
   </div>`
