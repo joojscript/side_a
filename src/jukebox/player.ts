@@ -4,7 +4,6 @@ import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, Itun
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { defaultConfig, type SideAConfig } from './config'
-import { LocalKaraokeEngine, type AudioPipelineSnapshot } from './audio-engine'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
 type Score = { song: Song; points: number; date: Date }
@@ -27,7 +26,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   const queues: [Song[], Song[]] = [[], []]
   const librarySongs: Song[] = [...songs]
   const localUrls = new Set<string>()
-  const playerAudio = new BrowserAudioPlayer()
+  const audio = new BrowserAudioPlayer()
   let importInProgress = false
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
@@ -36,12 +35,8 @@ export function connect(config: SideAConfig = defaultConfig) {
   let libraryIndex = 0
   let playback: Playback | undefined
   let result: Score | undefined
-  const audio = new LocalKaraokeEngine()
-  let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
-  const clampIndex = (value: number, length: number) => Math.max(0, Math.min(value, Math.max(0, length - 1)))
-  const selectedFrom = (items: Song[]) => items[clampIndex(index, items.length)] ?? items[0]
   const announce = (message: string, status = message) => {
     get('announcement').textContent = message
     const liveStatus = document.getElementById('live-status')
@@ -52,24 +47,14 @@ export function connect(config: SideAConfig = defaultConfig) {
     .filter(item => scope === 'global' || item.song === selectedSong())
     .sort((a, b) => b.points - a.points || b.date.getTime() - a.date.getTime())
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
-  const drawAudioState = (snapshot: AudioPipelineSnapshot) => {
-    audioSnapshot = snapshot
-    const status = get('audio-status')
-    if (status) status.textContent = snapshot.state === 'listening' ? `LOCAL MIC · ${snapshot.singers.length} VOICES` : snapshot.state === 'error' ? snapshot.error ?? 'MIC ERROR' : snapshot.state.toUpperCase()
-    const panel = get('audio-panel')
-    if (panel) {
-      panel.classList.toggle('is-listening', snapshot.state === 'listening')
-      panel.setAttribute('aria-label', snapshot.singers.length ? snapshot.singers.map((singer) => `${singer.name}: ${singer.score} points`).join(', ') : 'Local microphone analysis is idle')
-    }
-  }
-  audio.onChange(drawAudioState)
+
   function drawPlayer() {
     const song = playback?.track
     const elapsed = playback?.elapsed ?? 0
     const duration = song?.duration ?? 0
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
-      <div class="player-song"><div class="disc" aria-hidden="true"><i></i></div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}</small></div></div>
+      <div class="player-song"><div class="disc" aria-hidden="true">${song?.artworkUrl ? `<img src="${song.artworkUrl}" alt="" />` : '<i></i>'}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
       <div class="meter" aria-hidden="true"><i style="width:${progress}%"></i></div>
       <div class="player-meta"><span>${clock(elapsed)} / ${clock(duration)}</span><span><i></i> ${playerState()}</span></div>`
   }
@@ -85,7 +70,6 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (view === 'library' || view === 'queue') {
       const isQueue = view === 'queue'
       const tracks = isQueue ? queue() : list
-      index = clampIndex(index, tracks.length)
       heading = isQueue ? 'Play queue' : (karaoke ? 'Pick a karaoke song' : 'Select a record')
       kicker = isQueue ? '02 / PLAY QUEUE' : (karaoke ? '01 / KARAOKE LIBRARY' : '01 / MUSIC LIBRARY')
       count = `${String(tracks.length).padStart(2, '0')} TRACKS`
@@ -97,7 +81,6 @@ export function connect(config: SideAConfig = defaultConfig) {
         </ul>` : `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
     } else if (view === 'scores') {
       const rows = ranking()
-      index = clampIndex(index, rows.length)
       heading = 'Karaoke scoreboard'
       kicker = '04 / HIGH SCORES'
       count = `${String(rows.length).padStart(2, '0')} SCORES`
@@ -117,7 +100,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         <h3>${result.song.title}</h3><p>${dateFormat.format(result.date)} · Demo result</p><p>Saved to the scoreboard for this session.</p></div>` :
         `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
         <h3>${track?.title ?? 'Ready when you are'}</h3><p>${track ? `${track.artist} · ${track.year}` : 'Select a song or start the queue.'}</p>
-        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">${karaoke && audioSnapshot.state === 'listening' ? `${audioSnapshot.singers.map((singer) => `${singer.name}: ${singer.score}`).join(' · ') || 'Listening for singers'}` : `Demo playback · no audio${karaoke ? ' or microphone' : ''}`}</p></div>`
+        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">Demo playback · no audio${karaoke ? ' or microphone' : ''}</p></div>`
     }
 
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? 'KARAOKE MODE' : 'JUKEBOX MODE'}`
@@ -153,18 +136,16 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   async function togglePlay() {
     result = undefined
-    const track = selectedFrom(queue()) ?? selectedSong()
     if (playback) {
-      if (playback.state === 'playing') { playerAudio.pause(); playback.state = 'paused' }
-      else { try { await playerAudio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
-    } else if (track) {
-      const queuedTrack = queue().shift()
-      playback = { track: queuedTrack ?? track, elapsed: 0, state: 'playing' }
+      if (playback.state === 'playing') { audio.pause(); playback.state = 'paused' }
+      else { try { await audio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
+    } else {
+      const track = queue().shift() ?? selectedSong()
+      if (!track) return
+      playback = { track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
-      try { await playerAudio.load(track); await playerAudio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
+      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable audio.`) }
     }
-    if (playback && karaoke && playback.state === 'playing') await audio.start([], ['Maya', 'Jules', 'Rin'])
-    if (playback && karaoke && playback.state === 'paused') audio.stop()
     if (playback) announce(`${playerState()}: ${playback.track.title}`)
     draw()
   }
@@ -172,9 +153,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   function finish() {
     if (!playback) return
     if (karaoke) {
-      audio.stop()
-      const liveScore = audioSnapshot.singers[0]?.score
-      result = { song: playback.track, points: liveScore && liveScore > 0 ? liveScore : 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
+      result = { song: playback.track, points: 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
       scores.push(result)
       playback = undefined
       open('playing')
@@ -183,12 +162,12 @@ export function connect(config: SideAConfig = defaultConfig) {
     }
     const next = queue().shift()
     playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
-    if (next) void playerAudio.load(next).then(() => playerAudio.play()).catch(() => announce(`Unable to play ${next.title}.`))
+    if (next) void audio.load(next).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`))
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     draw()
   }
 
-  playerAudio.subscribe(event => {
+  audio.subscribe(event => {
     if (!playback) return
     if (event.type === 'time') { playback.elapsed = event.elapsed; if (event.duration && !playback.track.duration) playback.track.duration = event.duration }
     if (event.type === 'state') playback.state = event.state
@@ -206,7 +185,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
     const fetched = results.flatMap(result => result.status === 'fulfilled' && result.value?.title ? [result.value] : [])
     fetched.forEach((metadata, offset) => {
-      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: undefined, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
+      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: metadata.audioUrl, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
       if (!librarySongs.some(song => song.id === remoteSong.id)) { librarySongs.push(remoteSong); draw() }
     })
     announce(`Fetched ${fetched.length} records; each provider was allowed to fail independently.`)

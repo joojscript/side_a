@@ -173,7 +173,7 @@ export class LocalKaraokeEngine {
 
   async start(inputIds: string[] = [], singerNames = ['Maya', 'Jules', 'Rin']) {
     if (this.snapshot.state === 'listening') return
-    this.setSnapshot({ state: 'requesting', singers: [] })
+    this.setSnapshot({ state: 'requesting', singers: [], elapsed: 0, inputLabels: [] })
     try {
       const deviceConstraints = inputIds.length === 1 ? { deviceId: { exact: inputIds[0] } } : {}
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...deviceConstraints, echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: Math.max(1, inputIds.length || 1) } })

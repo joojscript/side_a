@@ -48,7 +48,9 @@ export async function importSongs(
       const enrichments = dependencies.enrichers.map(enricher => enricher.enrich(metadata).then(value => {
         if (value) {
           metadata = mergeMetadata(metadata, value)
-          onSong({ ...song, ...metadata, metadataStatus: 'enriched' })
+          // A local object URL is the authoritative playable source; remote enrichment
+          // may add a preview, but must never replace the user's selected file.
+          onSong({ ...song, ...metadata, audioUrl: song.audioUrl, metadataStatus: 'enriched' })
         }
         return value
       }))
