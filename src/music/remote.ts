@@ -5,7 +5,7 @@ export class MusicBrainzEnricher implements MetadataEnricherPort {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
   async searchSongs(query: string, limit = 10): Promise<LocalMetadata[]> {
     try {
-      const response = await this.fetcher(`https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query: `recording:${query}`, fmt: 'json', limit: String(limit) })}`, { headers: { Accept: 'application/json', 'User-Agent': 'SideA/1.0 (music catalog)' }, signal: AbortSignal.timeout(8000) })
+      const response = await this.fetcher(`https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query: `recording:${query}`, fmt: 'json', limit: String(limit) })}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
       if (!response.ok) return []
       const data = await response.json() as { recordings?: Array<{ title?: string; 'first-release-date'?: string; 'artist-credit'?: Array<{ name?: string }>; releases?: Array<{ title?: string }> }> }
       return (data.recordings ?? []).flatMap(recording => recording.title ? [{ title: recording.title, artist: recording['artist-credit']?.[0]?.name, album: recording.releases?.[0]?.title, year: recording['first-release-date'] ? Number(recording['first-release-date'].slice(0, 4)) : undefined }] : [])
