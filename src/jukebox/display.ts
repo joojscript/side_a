@@ -57,7 +57,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => `
         <section class="selection panel" aria-labelledby="view-title">
           <div class="selection-head">
             <div class="selection-heading"><span class="section-label accent" id="view-kicker">01 / MUSIC LIBRARY</span><h2 id="view-title">Select a record</h2></div>
-            <span id="view-count" class="counter">08 TRACKS</span><button id="import-songs" class="import-button" type="button">＋ IMPORT MUSIC</button><button id="fetch-songs" class="import-button" type="button">↗ FETCH SOURCES</button><input id="song-files" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.webm,.flac" multiple aria-label="Choose audio files" />
+            <span id="view-count" class="counter">08 TRACKS</span><button id="import-songs" class="import-button" type="button">＋ IMPORT MUSIC</button><button id="fetch-songs" class="import-button" type="button">↗ FETCH SOURCES</button><button id="resolve-song" class="import-button" type="button">⇩ RESOLVE AUDIO</button><input id="song-files" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.webm,.flac" multiple aria-label="Choose audio files" />
           </div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0)).join('')}</ul></div>
           <div class="key-strip" id="hints" aria-label="Keyboard controls">${hints(false, 'library')}</div>
