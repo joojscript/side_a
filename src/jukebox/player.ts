@@ -28,7 +28,7 @@ export function connect() {
   let playback: Playback | undefined
   let result: Score | undefined
   const audio = new LocalKaraokeEngine()
-  let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [] }
+  let audioSnapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke ? songs.filter(song => song.karaoke) : songs
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
@@ -41,7 +41,7 @@ export function connect() {
   const drawAudioState = (snapshot: AudioPipelineSnapshot) => {
     audioSnapshot = snapshot
     const status = get('audio-status')
-    if (status) status.textContent = snapshot.state === 'listening' ? 'LOCAL MIC · LISTENING' : snapshot.state === 'error' ? snapshot.error ?? 'MIC ERROR' : snapshot.state.toUpperCase()
+    if (status) status.textContent = snapshot.state === 'listening' ? `LOCAL MIC · ${snapshot.singers.length} VOICES` : snapshot.state === 'error' ? snapshot.error ?? 'MIC ERROR' : snapshot.state.toUpperCase()
     const panel = get('audio-panel')
     if (panel) {
       panel.classList.toggle('is-listening', snapshot.state === 'listening')
