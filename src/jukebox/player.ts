@@ -1,8 +1,9 @@
-import { art, clock, hints, icon, menu, number, songs, songRow } from './display'
+import { art, clock, hints, icon, menu, number, songRow } from './display'
 import type { Song } from '../music/domain'
 import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
+import { loadCatalog } from '../music/catalog'
 import { defaultConfig, type SideAConfig } from './config'
 
 type View = 'library' | 'queue' | 'playing' | 'scores'
@@ -17,14 +18,10 @@ const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short
 
 export function connect(config: SideAConfig = defaultConfig) {
   const get = (id: string) => document.getElementById(id)!
-  const scores: Score[] = [
-    { song: songs[1], points: 96, date: exampleDate(2) },
-    { song: songs[2], points: 92, date: exampleDate(3) },
-    { song: songs[0], points: 89, date: exampleDate(5) },
-    { song: songs[1], points: 84, date: exampleDate(8) },
-  ]
+  const scores: Score[] = []
   const queues: [Song[], Song[]] = [[], []]
-  const librarySongs: Song[] = [...songs]
+  const librarySongs: Song[] = []
+  let catalogLoading = true
   const localUrls = new Set<string>()
   const audio = new BrowserAudioPlayer()
   let importInProgress = false
@@ -57,6 +54,30 @@ export function connect(config: SideAConfig = defaultConfig) {
     })
   }
   const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
+  const metadataEnricher = new ItunesMetadataEnricher()
+  const playableSongs = new Map<string, Promise<Song | undefined>>()
+
+  async function resolveAudio(song: Song): Promise<Song | undefined> {
+    if (song.audioUrl) return song
+    if (song.source !== 'demo' && song.source !== 'remote') return undefined
+    const existing = playableSongs.get(song.id)
+    if (existing) return existing
+    const request = metadataEnricher.enrich({ title: song.title, artist: song.artist }).then(metadata => {
+      if (!metadata?.audioUrl) return undefined
+      Object.assign(song, {
+        album: metadata.album ?? song.album,
+        year: metadata.year ?? song.year,
+        genre: metadata.genre ?? song.genre,
+        artworkUrl: metadata.artworkUrl ?? song.artworkUrl,
+        audioUrl: metadata.audioUrl,
+        duration: metadata.duration ?? song.duration,
+        metadataStatus: 'enriched' as const,
+      })
+      return song
+    }).catch(() => undefined)
+    playableSongs.set(song.id, request)
+    return request
+  }
 
   function drawPlayer() {
     const song = playback?.track
@@ -83,12 +104,15 @@ export function connect(config: SideAConfig = defaultConfig) {
       heading = isQueue ? 'Play queue' : (karaoke ? 'Pick a karaoke song' : 'Select a record')
       kicker = isQueue ? '02 / PLAY QUEUE' : (karaoke ? '01 / KARAOKE LIBRARY' : '01 / MUSIC LIBRARY')
       count = `${String(tracks.length).padStart(2, '0')} TRACKS`
-      body.innerHTML = tracks.length ? `
+      const emptyMessage = isQueue
+        ? `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
+        : `<div class="empty-screen">${icon('record')}<strong>No songs in the library</strong><span>Use Fetch Sources or import local music.</span></div>`
+      body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>Loading song library…</strong><span>Fetching records from the configured catalog sources.</span></div>` : tracks.length ? `
         <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
         ${tracks.map((song, i) => songRow(song, i, i === index,
           isQueue ? 0 : queue().filter(item => item === song).length,
           karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined)).join('')}
-        </ul>` : `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
+        </ul>` : emptyMessage
     } else if (view === 'scores') {
       const rows = ranking()
       heading = 'Karaoke scoreboard'
@@ -152,11 +176,32 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else {
       const track = queue().shift() ?? selectedSong()
       if (!track) return
-      playback = { track, elapsed: 0, state: 'playing' }
+      announce(`Loading ${track.title}…`, 'Starting playback')
+      if (!track.audioUrl) {
+        announce(`Preparing audio for ${track.title}… Press Space again when it is ready.`, 'Preparing audio')
+        if (!playableSongs.has(track.id)) {
+          void resolveAudio(track).then(readyTrack => {
+            if (readyTrack) {
+              draw()
+              announce(`${readyTrack.title} is ready. Press Space to play.`, 'Ready to play')
+            } else announce(`${track.title} could not be found in the online catalog. Import a local file instead.`, 'Audio unavailable')
+          })
+        }
+        draw()
+        return
+      }
+      // The preview URL is already resolved, so play stays inside this keypress.
+      const playableTrack = track
+      playback = { track: playableTrack, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
-      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable audio.`) }
+      try {
+        // Keep load and play in the original keypress task so browsers retain
+        // the user's media gesture. Awaiting a network lookup here loses it.
+        void audio.load(playableTrack)
+        await audio.play()
+      } catch { playback.state = 'stopped'; announce(`${track.title} could not be started. Try Space again or import the audio file.`, 'Playback failed') }
     }
-    if (playback) announce(`${playerState()}: ${playback.track.title}`)
+    if (playback) announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
   }
 
@@ -172,7 +217,18 @@ export function connect(config: SideAConfig = defaultConfig) {
     }
     const next = queue().shift()
     playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
-    if (next) void audio.load(next).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`))
+    if (next) {
+      void resolveAudio(next).then(playableTrack => {
+        if (!playableTrack) {
+          playback = undefined
+          announce(`${next.title} has no playable audio.`, 'Playback failed')
+          draw()
+          return
+        }
+        playback = { track: playableTrack, elapsed: 0, state: 'playing' }
+        return audio.load(playableTrack).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`, 'Playback failed'))
+      })
+    }
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     draw()
   }
@@ -188,18 +244,28 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   const importButton = get('import-songs')
   const fileInput = get('song-files') as HTMLInputElement
-  get('fetch-songs').addEventListener('click', async () => {
-    announce('Fetching catalog sources in parallel…', 'Fetching songs')
-    const queries = ['classic rock', 'jazz standards']
-    const providers = [new ItunesMetadataEnricher(), new MusicBrainzEnricher()]
-    const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
-    const fetched = results.flatMap(result => result.status === 'fulfilled' && result.value?.title ? [result.value] : [])
-    fetched.forEach((metadata, offset) => {
-      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: metadata.audioUrl, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
-      if (!librarySongs.some(song => song.id === remoteSong.id)) { librarySongs.push(remoteSong); draw() }
-    })
-    announce(`Fetched ${fetched.length} records; each provider was allowed to fail independently.`)
-  })
+  const fetchCatalog = async (force = false) => {
+    if (catalogLoading && librarySongs.length) return
+    catalogLoading = true
+    draw()
+    announce('Fetching catalog sources…', 'Fetching songs')
+    try {
+      const fetched = await loadCatalog({ queries: config.catalogQueries, replaceSources: config.replaceCatalogSources, cacheMinutes: config.catalogCacheMinutes, maxSongs: config.catalogMaxSongs }, undefined, force, (song, source) => {
+        if (!librarySongs.some(existing => existing.id === song.id)) {
+          librarySongs.push(song)
+          draw()
+        }
+        announce(`Loaded ${librarySongs.length} songs · ${source}`, 'Songs arriving')
+      })
+      announce(`Loaded ${fetched.length} songs from the catalog.`, 'Songs ready')
+    } catch {
+      announce('The catalog could not be loaded. Import local music or try again.', 'Catalog unavailable')
+    } finally {
+      catalogLoading = false
+      draw()
+    }
+  }
+  get('fetch-songs').addEventListener('click', () => void fetchCatalog(true))
   importButton.addEventListener('click', () => fileInput.click())
   fileInput.addEventListener('change', async () => {
     if (importInProgress) return
@@ -273,6 +339,9 @@ export function connect(config: SideAConfig = defaultConfig) {
   })
 
   draw()
+  // Auto-fetch only when no local or cached records are available. A local
+  // import populates the library first, so it never triggers a remote fetch.
+  void fetchCatalog()
   window.addEventListener('beforeunload', () => {
     audio.dispose()
     localUrls.forEach(url => URL.revokeObjectURL(url))

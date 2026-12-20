@@ -14,6 +14,10 @@ cp config.example.json config.json
 - `model`: model identifier shown in the footer.
 - `songsDirectory`: directory where the runtime should look for song metadata (default: `./songs`).
 - `audioDirectory`: directory where the runtime should look for audio files (default: `./audio`).
+- `catalogQueries`: additional catalog search sources. By default these are appended to the built-in source list.
+- `replaceCatalogSources`: when `true`, use only `catalogQueries`; when `false` (default), append them to the built-in sources.
+- `catalogCacheMinutes`: how long fetched catalog results remain cached (default: `60`).
+- `catalogMaxSongs`: maximum number of catalog songs to keep (default: `24`).
 - `karaokeEnabled`: enables the karaoke mode and scoreboard.
 - `demoPlayback`: enables the keyboard `D` demo-result action in karaoke mode.
 - `defaultMode`: `jukebox` or `karaoke` (karaoke falls back to jukebox when disabled).

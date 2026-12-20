@@ -3,6 +3,10 @@
   "model": "SA–01",
   "songsDirectory": "./songs",
   "audioDirectory": "./audio",
+  "catalogQueries": ["indie rock", "90s alternative"],
+  "replaceCatalogSources": false,
+  "catalogCacheMinutes": 60,
+  "catalogMaxSongs": 24,
   "karaokeEnabled": true,
   "demoPlayback": true,
   "defaultMode": "jukebox"

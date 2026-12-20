@@ -77,17 +77,13 @@ const upgradeArtworkUrl = (value?: string) => value?.replace(/100x100bb/, '600x6
 
 export class ItunesMetadataEnricher implements MetadataEnricherPort {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
-  async enrich(metadata: LocalMetadata): Promise<LocalMetadata | undefined> {
-    if (!metadata.title) return undefined
-    const term = [metadata.artist, metadata.title].filter(Boolean).join(' ')
-    const url = `https://itunes.apple.com/search?${new URLSearchParams({ term, entity: 'song', limit: '1' })}`
+  private async search(term: string, limit: number): Promise<LocalMetadata[]> {
+    const url = `https://itunes.apple.com/search?${new URLSearchParams({ term, entity: 'song', limit: String(limit) })}`
     try {
       const response = await this.fetcher(url, { signal: AbortSignal.timeout(5000) })
-      if (!response.ok) return undefined
+      if (!response.ok) return []
       const data = await response.json() as { results?: ItunesResult[] }
-      const result = data.results?.[0]
-      if (!result?.trackName) return undefined
-      return {
+      return (data.results ?? []).flatMap(result => result.trackName ? [{
         title: result.trackName,
         artist: result.artistName,
         album: result.collectionName,
@@ -96,8 +92,15 @@ export class ItunesMetadataEnricher implements MetadataEnricherPort {
         year: result.releaseDate ? Number(result.releaseDate.slice(0, 4)) : undefined,
         duration: result.trackTimeMillis ? result.trackTimeMillis / 1000 : undefined,
         genre: result.primaryGenreName,
-      }
-    } catch { return undefined }
+      }] : [])
+    } catch { return [] }
+  }
+  async searchSongs(term: string, limit = 10): Promise<LocalMetadata[]> {
+    return this.search(term, limit)
+  }
+  async enrich(metadata: LocalMetadata): Promise<LocalMetadata | undefined> {
+    if (!metadata.title) return undefined
+    return (await this.search([metadata.artist, metadata.title].filter(Boolean).join(' '), 1))[0]
   }
 }
 

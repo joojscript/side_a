@@ -2,16 +2,9 @@ import type { Song } from '../music/domain'
 export type { Song } from '../music/domain'
 import { defaultConfig, type SideAConfig } from './config'
 
-export const songs: Song[] = [
-  { id: 'demo-great-balls', title: 'Great Balls of Fire', artist: 'Jerry Lee Lewis', year: 1957, duration: 111, art: 0, karaoke: true, source: 'demo' },
-  { id: 'demo-jailhouse-rock', title: 'Jailhouse Rock', artist: 'Elvis Presley', year: 1957, duration: 156, art: 1, karaoke: true, source: 'demo' },
-  { id: 'demo-johnny-b-goode', title: 'Johnny B. Goode', artist: 'Chuck Berry', year: 1958, duration: 161, art: 2, karaoke: true, source: 'demo' },
-  { id: 'demo-bo-diddley', title: 'Bo Diddley', artist: 'Bo Diddley', year: 1955, duration: 146, art: 3, karaoke: false, source: 'demo' },
-  { id: 'demo-tutti-frutti', title: 'Tutti Frutti', artist: 'Little Richard', year: 1955, duration: 145, art: 4, karaoke: true, source: 'demo' },
-  { id: 'demo-blue-suede', title: 'Blue Suede Shoes', artist: 'Carl Perkins', year: 1955, duration: 137, art: 5, karaoke: true, source: 'demo' },
-  { id: 'demo-thatll-be-the-day', title: 'That’ll Be the Day', artist: 'Buddy Holly', year: 1957, duration: 136, art: 6, karaoke: false, source: 'demo' },
-  { id: 'demo-rock-around', title: 'Rock Around the Clock', artist: 'Bill Haley & His Comets', year: 1954, duration: 130, art: 7, karaoke: true, source: 'demo' },
-]
+// Songs are loaded from the configured catalog service at runtime. Keeping this
+// empty prevents stale hard-coded records from being shown before the response.
+export const songs: Song[] = []
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 export const number = (index: number) => String(index + 1).padStart(2, '0')
 

@@ -129,6 +129,9 @@
   }
   .counter { display: inline-block; white-space: nowrap; border: 1px solid #675435; border-radius: 3px; background: #1b1a13; padding: 3px 7px; font-size: 12px; }
   .selection-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .catalog-loading { min-height: 280px; align-content: center; justify-items: center; text-align: center; gap: 8px; }
+  .loading-spinner { width: 30px; height: 30px; border: 2px solid #655638; border-top-color: var(--accent); border-radius: 50%; animation: catalog-spin .8s linear infinite; }
+  @keyframes catalog-spin { to { transform: rotate(360deg); } }
   .track-list, .score-list { list-style: none; margin: 0; padding: 6px 8px; max-height: 421px; overflow: auto; scrollbar-color: #8e7950 #252218; background: #171912; }
   .track-list:focus-visible, .score-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .track, .score-row {
