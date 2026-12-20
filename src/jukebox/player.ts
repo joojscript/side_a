@@ -28,6 +28,8 @@ export function connect() {
   let result: Score | undefined
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke ? songs.filter(song => song.karaoke) : songs
+  const clampIndex = (value: number, length: number) => Math.max(0, Math.min(value, Math.max(0, length - 1)))
+  const selectedFrom = (items: Song[]) => items[clampIndex(index, items.length)] ?? items[0]
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
@@ -57,6 +59,7 @@ export function connect() {
     if (view === 'library' || view === 'queue') {
       const isQueue = view === 'queue'
       const tracks = isQueue ? queue() : list
+      index = clampIndex(index, tracks.length)
       heading = isQueue ? 'Play queue' : (karaoke ? 'Pick a karaoke song' : 'Select a record')
       kicker = isQueue ? '02 / PLAY QUEUE' : (karaoke ? '01 / KARAOKE LIBRARY' : '01 / MUSIC LIBRARY')
       count = `${String(tracks.length).padStart(2, '0')} TRACKS`
@@ -68,6 +71,7 @@ export function connect() {
         </ul>` : `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
     } else if (view === 'scores') {
       const rows = ranking()
+      index = clampIndex(index, rows.length)
       heading = 'Karaoke scoreboard'
       kicker = '04 / HIGH SCORES'
       count = `${String(rows.length).padStart(2, '0')} SCORES`
@@ -123,10 +127,12 @@ export function connect() {
 
   function togglePlay() {
     result = undefined
+    const track = selectedFrom(queue()) ?? selectedSong()
     if (playback) {
       playback.state = playback.state === 'playing' ? 'paused' : 'playing'
-    } else {
-      playback = { track: queue().shift() ?? selectedSong(), elapsed: 0, state: 'playing' }
+    } else if (track) {
+      const queuedTrack = queue().shift()
+      playback = { track: queuedTrack ?? track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
     }
     announce(`${playerState()}: ${playback.track.title}`)
