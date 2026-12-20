@@ -54,7 +54,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const duration = song?.duration ?? 0
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
-      <div class="player-song"><div class="disc" aria-hidden="true"><i></i></div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}</small></div></div>
+      <div class="player-song"><div class="disc" aria-hidden="true">${song?.artworkUrl ? `<img src="${song.artworkUrl}" alt="" />` : '<i></i>'}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
       <div class="meter" aria-hidden="true"><i style="width:${progress}%"></i></div>
       <div class="player-meta"><span>${clock(elapsed)} / ${clock(duration)}</span><span><i></i> ${playerState()}</span></div>`
   }
@@ -144,7 +144,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       if (!track) return
       playback = { track, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
-      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable local audio.`) }
+      try { await audio.load(track); await audio.play() } catch { playback.state = 'stopped'; announce(`${track.title} has no playable audio.`) }
     }
     if (playback) announce(`${playerState()}: ${playback.track.title}`)
     draw()
@@ -185,7 +185,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const results = await Promise.allSettled(queries.flatMap(query => providers.map(provider => provider.enrich({ title: query }))))
     const fetched = results.flatMap(result => result.status === 'fulfilled' && result.value?.title ? [result.value] : [])
     fetched.forEach((metadata, offset) => {
-      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: undefined, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
+      const remoteSong: Song = { id: `remote:${metadata.title}:${metadata.artist ?? ''}`, title: metadata.title!, artist: metadata.artist ?? 'Unknown artist', album: metadata.album, year: metadata.year, genre: metadata.genre, duration: metadata.duration ?? 0, artworkUrl: metadata.artworkUrl, audioUrl: metadata.audioUrl, source: 'remote', karaoke: false, art: (librarySongs.length + offset) % 8, metadataStatus: 'enriched' }
       if (!librarySongs.some(song => song.id === remoteSong.id)) { librarySongs.push(remoteSong); draw() }
     })
     announce(`Fetched ${fetched.length} records; each provider was allowed to fail independently.`)

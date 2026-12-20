@@ -118,7 +118,7 @@ export class BrowserAudioPlayer implements AudioPlayerPort {
     this.audio.pause()
     if (this.currentUrl?.startsWith('blob:')) URL.revokeObjectURL(this.currentUrl)
     this.currentUrl = song.audioUrl
-    if (!song.audioUrl) throw new Error('This demo record has no audio source.')
+    if (!song.audioUrl) throw new Error('This record has no audio source.')
     this.audio.src = song.audioUrl
     this.audio.load()
   }
