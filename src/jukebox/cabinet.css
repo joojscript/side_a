@@ -212,11 +212,12 @@
   .score-note { padding: 3px 13px; }
   .score-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .score-row > span:nth-child(2) { display: grid; }
-  .live-status { display: inline-flex; align-items: center; flex: 0 0 230px; width: 230px; min-width: 0; overflow: hidden; }
+  .live-status { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; }
   .live-status-window { display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
   #live-status { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .live-status-window.is-overflowing #live-status { max-width: none; animation: status-marquee 7s linear infinite alternate; text-overflow: clip; }
-  .footer-model { flex: 0 0 auto; }
+  .footer-center { flex: 1 1 auto; min-width: 0; text-align: center; }
+  .footer-model { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
   @keyframes status-marquee {
     from { transform: translateX(0); }
     to { transform: translateX(calc(-1 * var(--status-overflow, 0px))); }
