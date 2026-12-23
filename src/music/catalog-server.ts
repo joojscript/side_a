@@ -36,11 +36,10 @@ const toSong = (metadata: LocalMetadata, index: number, source: string): Song =>
 	genre: metadata.genre,
 	duration: metadata.duration ?? 0,
 	artworkUrl: metadata.artworkUrl,
-	audioUrl: metadata.audioUrl,
 	source: "remote",
-	karaoke: Boolean(metadata.audioUrl),
+	karaoke: true,
 	art: index % 8,
-	metadataStatus: metadata.audioUrl ? "enriched" : "unavailable",
+	metadataStatus: "enriched",
 });
 
 export async function fetchCatalogFromProviders(

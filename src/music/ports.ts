@@ -16,6 +16,7 @@ export type PlaybackEvent =
   | { type: 'loaded'; duration: number }
   | { type: 'time'; elapsed: number; duration: number }
   | { type: 'state'; state: 'playing' | 'paused' | 'stopped' }
+  | { type: 'buffering'; buffering: boolean }
   | { type: 'ended' }
   | { type: 'error'; message: string }
 

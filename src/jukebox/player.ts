@@ -53,28 +53,37 @@ export function connect(config: SideAConfig = defaultConfig) {
       }
     })
   }
-  const playerState = () => playback?.state.toUpperCase() ?? 'IDLE'
-  const metadataEnricher = new ItunesMetadataEnricher()
   const playableSongs = new Map<string, Promise<Song | undefined>>()
+  // `loadingTrack` covers resolving a stream URL; `buffering` covers waiting
+  // for the first audio bytes once playback has been requested.
+  let loadingTrack: Song | undefined
+  let buffering = false
+  const isLoading = () => Boolean(loadingTrack) || buffering
+  const playerState = () => isLoading() ? 'LOADING' : playback?.state.toUpperCase() ?? 'IDLE'
 
   async function resolveAudio(song: Song): Promise<Song | undefined> {
-    if (song.audioUrl) return song
+    if (song.audioUrl && song.source === 'local') return song
     if (song.source !== 'demo' && song.source !== 'remote') return undefined
     const existing = playableSongs.get(song.id)
     if (existing) return existing
-    const request = metadataEnricher.enrich({ title: song.title, artist: song.artist }).then(metadata => {
-      if (!metadata?.audioUrl) return undefined
+    loadingTrack = song
+    drawPlayer()
+    const request = fetch(`/api/stream?${new URLSearchParams({ title: song.title, artist: song.artist })}`, {
+      cache: 'no-store',
+    }).then(async response => {
+      if (!response.ok) return undefined
+      const stream = await response.json() as { audioUrl?: string; duration?: number }
+      if (!stream.audioUrl) return undefined
       Object.assign(song, {
-        album: metadata.album ?? song.album,
-        year: metadata.year ?? song.year,
-        genre: metadata.genre ?? song.genre,
-        artworkUrl: metadata.artworkUrl ?? song.artworkUrl,
-        audioUrl: metadata.audioUrl,
-        duration: metadata.duration ?? song.duration,
+        audioUrl: `/api/audio?${new URLSearchParams({ title: song.title, artist: song.artist })}`,
+        duration: stream.duration ?? song.duration,
         metadataStatus: 'enriched' as const,
       })
       return song
-    }).catch(() => undefined)
+    }).catch(() => undefined).finally(() => {
+      if (loadingTrack === song) loadingTrack = undefined
+      drawPlayer()
+    })
     playableSongs.set(song.id, request)
     return request
   }
@@ -83,11 +92,15 @@ export function connect(config: SideAConfig = defaultConfig) {
     const elapsed = playback?.elapsed ?? 0
     const duration = playback?.track.duration ?? 0
     const progress = duration ? Math.min(100, (elapsed / duration) * 100) : 0
-    const times = get('player').querySelectorAll<HTMLElement>('.player-time')
-    if (times[0]) times[0].textContent = clock(elapsed)
-    if (times[1]) times[1].textContent = clock(duration)
-    const progressBar = get('player').querySelector<HTMLElement>('.progress-bar span')
+    const player = get('player')
+    const elapsedElement = player.querySelector<HTMLElement>('.player-elapsed')
+    const durationElement = player.querySelector<HTMLElement>('.player-duration')
+    if (elapsedElement) elapsedElement.textContent = clock(elapsed)
+    if (durationElement) durationElement.textContent = clock(duration)
+    const progressBar = player.querySelector<HTMLElement>('.meter i')
     if (progressBar) progressBar.style.width = `${progress}%`
+    const playTime = document.getElementById('play-time')
+    if (playTime && playback) playTime.textContent = `${clock(elapsed)} / ${clock(duration)}`
   }
 
   function drawPlayer() {
@@ -97,8 +110,38 @@ export function connect(config: SideAConfig = defaultConfig) {
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
       <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${song.artworkUrl}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
-      <div class="meter" aria-hidden="true"><i style="width:${progress}%"></i></div>
-      <div class="player-meta"><span>${clock(elapsed)} / ${clock(duration)}</span><span><i></i> ${playerState()}</span></div>`
+      <div class="meter ${isLoading() ? 'is-loading' : ''}" aria-hidden="true"><i style="width:${progress}%"></i></div>
+      <div class="player-meta"><span><span class="player-elapsed">${clock(elapsed)}</span> / <span class="player-duration">${clock(duration)}</span></span><span class="player-state">${isLoading() ? '<span class="loading-spinner is-small" aria-hidden="true"></span>' : '<i></i>'} ${playerState()}</span></div>`
+  }
+
+  function updateSelection(focus = false) {
+    const body = get('selection-body')
+    const listbox = body.querySelector<HTMLElement>('[role="listbox"]')
+    if (!listbox || (view !== 'library' && view !== 'queue')) {
+      draw(focus)
+      return
+    }
+    const previous = listbox.querySelector<HTMLElement>('[aria-selected="true"]')
+    previous?.classList.remove('is-selected')
+    previous?.setAttribute('aria-selected', 'false')
+    const active = listbox.querySelector<HTMLElement>(`#track-${index}`)
+    active?.classList.add('is-selected')
+    active?.setAttribute('aria-selected', 'true')
+    listbox.setAttribute('aria-activedescendant', `track-${index}`)
+    if (focus) listbox.focus({ preventScroll: true })
+    if (active) revealRow(listbox, active)
+  }
+
+  // Scroll only the list (never the page) so the row is fully visible, moving
+  // the minimum distance in either direction.
+  function revealRow(listbox: HTMLElement, row: HTMLElement) {
+    const listRect = listbox.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    const style = getComputedStyle(listbox)
+    const padTop = parseFloat(style.paddingTop) || 0
+    const padBottom = parseFloat(style.paddingBottom) || 0
+    if (rowRect.top < listRect.top + padTop) listbox.scrollTop += rowRect.top - listRect.top - padTop
+    else if (rowRect.bottom > listRect.bottom - padBottom) listbox.scrollTop += rowRect.bottom - listRect.bottom + padBottom
   }
 
   function draw(focus = false) {
@@ -164,10 +207,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       const listbox = body.querySelector<HTMLElement>('[role="listbox"]')
       listbox?.focus({ preventScroll: true })
       const active = listbox?.querySelector<HTMLElement>('[aria-selected="true"]')
-      if (active && listbox) {
-        const top = active.getBoundingClientRect().top - listbox.getBoundingClientRect().top
-        listbox.scrollTop = Math.max(0, top + active.offsetHeight - listbox.clientHeight)
-      }
+      if (active && listbox) revealRow(listbox, active)
     }
   }
 
@@ -185,10 +225,11 @@ export function connect(config: SideAConfig = defaultConfig) {
       if (playback.state === 'playing') { audio.pause(); playback.state = 'paused' }
       else { try { await audio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
     } else {
-      const track = queue().shift() ?? selectedSong()
+      const queuedTrack = queue()[0]
+      const track = queuedTrack ?? selectedSong()
       if (!track) return
       announce(`Loading ${track.title}…`, 'Starting playback')
-      if (!track.audioUrl) {
+      if (!track.audioUrl || ((track.source === 'remote' || track.source === 'demo') && !playableSongs.has(track.id))) {
         announce(`Preparing audio for ${track.title}… Press Space again when it is ready.`, 'Preparing audio')
         if (!playableSongs.has(track.id)) {
           void resolveAudio(track).then(readyTrack => {
@@ -201,16 +242,20 @@ export function connect(config: SideAConfig = defaultConfig) {
         draw()
         return
       }
-      // The preview URL is already resolved, so play stays inside this keypress.
+      // Remove a queued track only once playback is ready to start. Stream
+      // resolution may require a second keypress, so keep it queued meanwhile.
+      if (queuedTrack) queue().shift()
       const playableTrack = track
       playback = { track: playableTrack, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
       try {
         // Keep load and play in the original keypress task so browsers retain
         // the user's media gesture. Awaiting a network lookup here loses it.
+        buffering = true
+        drawPlayer()
         void audio.load(playableTrack)
         await audio.play()
-      } catch { playback.state = 'stopped'; announce(`${track.title} could not be started. Try Space again or import the audio file.`, 'Playback failed') }
+      } catch { buffering = false; playback.state = 'stopped'; announce(`${track.title} could not be started. Try Space again or import the audio file.`, 'Playback failed') }
     }
     if (playback) announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
@@ -237,7 +282,8 @@ export function connect(config: SideAConfig = defaultConfig) {
           return
         }
         playback = { track: playableTrack, elapsed: 0, state: 'playing' }
-        return audio.load(playableTrack).then(() => audio.play()).catch(() => announce(`Unable to play ${next.title}.`, 'Playback failed'))
+        buffering = true
+        return audio.load(playableTrack).then(() => audio.play()).catch(() => { buffering = false; drawPlayer(); announce(`Unable to play ${next.title}.`, 'Playback failed') })
       })
     }
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
@@ -245,6 +291,11 @@ export function connect(config: SideAConfig = defaultConfig) {
   }
 
   audio.subscribe(event => {
+    if (event.type === 'buffering' || event.type === 'error' || event.type === 'ended') {
+      const next = event.type === 'buffering' ? event.buffering : false
+      if (buffering !== next) { buffering = next; drawPlayer() }
+      if (event.type === 'buffering') return
+    }
     if (!playback) return
     if (event.type === 'time') {
       playback.elapsed = event.elapsed
@@ -327,6 +378,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
       audio.stop()
+      buffering = false
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
@@ -336,7 +388,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       if (!length) return
       index = (index + (key === 'arrowup' ? -1 : 1) + length) % length
       if (view === 'library') libraryIndex = index
-      draw(true)
+      updateSelection(true)
     } else if ((key === 'arrowleft' || key === 'arrowright') && view === 'scores') {
       scope = key === 'arrowleft' ? 'global' : 'song'
       index = 0
