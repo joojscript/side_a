@@ -1,0 +1,26 @@
+---
+import '../index.css'
+import '../remote/remote.css'
+---
+<!doctype html>
+<html lang="en" data-mode="jukebox">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141812" />
+    <meta name="color-scheme" content="dark" />
+    <!-- The pairing code lives in this page's URL; never leak it through Referer. -->
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>The Side A · Remote</title>
+  </head>
+  <body>
+    <div id="app" class="remote">
+      <noscript><p class="gate-note">The remote control needs JavaScript.</p></noscript>
+    </div>
+    <script>
+      import { start } from '../remote/client'
+      start()
+    </script>
+  </body>
+</html>

@@ -1,13 +1,15 @@
-import { art, clock, hints, icon, menu, number, songRow } from './display'
+import { art, clock, escapeHtml as esc, hints, icon, menu, number, remotePanel, songRow } from './display'
 import type { Song } from '../music/domain'
 import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog } from '../music/catalog'
 import { defaultConfig, type SideAConfig } from './config'
+import { startRemoteHost } from '../remote/host'
+import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
 
-type View = 'library' | 'queue' | 'playing' | 'scores'
-type Score = { song: Song; points: number; date: Date }
+type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores'
+type Score = { song: Song; points: number; date: Date; judges?: number }
 type Playback = { track: Song; elapsed: number; state: 'playing' | 'paused' | 'stopped' }
 const exampleDate = (daysAgo: number) => {
   const date = new Date()
@@ -32,6 +34,15 @@ export function connect(config: SideAConfig = defaultConfig) {
   let libraryIndex = 0
   let playback: Playback | undefined
   let result: Score | undefined
+  // Remote control: the phones' view of this player is built from these.
+  const history: Song[] = []
+  const votes = new Map<string, number>()
+  let playId = 0
+  let remote: ReturnType<typeof startRemoteHost> | undefined
+  let pairing: Pairing | undefined
+  let remotes = 0
+  let networkIndex = 0
+  let remoteMarkup = ''
   const queue = () => queues[karaoke ? 1 : 0]
   const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
@@ -109,9 +120,10 @@ export function connect(config: SideAConfig = defaultConfig) {
     const duration = song?.duration ?? 0
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
-      <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${song.artworkUrl}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${song?.title ?? 'Ready to play'}</strong><small>${song?.artist ?? 'Select a record'}${song?.album ? ` · ${song.album}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
+      <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${esc(song.artworkUrl)}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${esc(song?.title ?? 'Ready to play')}</strong><small>${esc(song?.artist ?? 'Select a record')}${song?.album ? ` · ${esc(song.album)}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
       <div class="meter ${isLoading() ? 'is-loading' : ''}" aria-hidden="true"><i style="width:${progress}%"></i></div>
       <div class="player-meta"><span><span class="player-elapsed">${clock(elapsed)}</span> / <span class="player-duration">${clock(duration)}</span></span><span class="player-state">${isLoading() ? '<span class="loading-spinner is-small" aria-hidden="true"></span>' : '<i></i>'} ${playerState()}</span></div>`
+    remote?.pushState()
   }
 
   function updateSelection(focus = false) {
@@ -147,6 +159,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   function draw(focus = false) {
     const body = get('selection-body')
     const hadFocus = body.contains(document.activeElement)
+    if (view !== 'remote') remoteMarkup = ''
     const list = library()
     let heading = ''
     let kicker = ''
@@ -167,17 +180,26 @@ export function connect(config: SideAConfig = defaultConfig) {
           isQueue ? 0 : queue().filter(item => item === song).length,
           karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined)).join('')}
         </ul>` : emptyMessage
+    } else if (view === 'remote') {
+      heading = 'Remote control'
+      kicker = '04 / REMOTE CONTROL'
+      count = remotes ? `${remotes} CONNECTED` : 'WAITING'
+      // The QR code never changes while this screen is open, so skip identical
+      // markup instead of rebuilding it on every unrelated redraw.
+      const markup = remotePanel({ pairing, selected: networkIndex, remotes })
+      if (markup !== remoteMarkup) body.innerHTML = markup
+      remoteMarkup = markup
     } else if (view === 'scores') {
       const rows = ranking()
       heading = 'Karaoke scoreboard'
-      kicker = '04 / HIGH SCORES'
+      kicker = '05 / HIGH SCORES'
       count = `${String(rows.length).padStart(2, '0')} SCORES`
       body.innerHTML = `
-        <div class="score-scope"><span class="${scope === 'global' ? 'active-scope' : ''}">ALL SONGS</span><span class="${scope === 'song' ? 'active-scope' : ''}">THIS SONG</span>${scope === 'song' ? `<strong>${selectedSong().title}</strong>` : ''}</div>
+        <div class="score-scope"><span class="${scope === 'global' ? 'active-scope' : ''}">ALL SONGS</span><span class="${scope === 'song' ? 'active-scope' : ''}">THIS SONG</span>${scope === 'song' ? `<strong>${esc(selectedSong().title)}</strong>` : ''}</div>
         <p class="score-note">Demo scores · this session only</p>
-        ${rows.length ? `<ul class="score-list" tabindex="0" role="listbox" aria-label="Ranked scores" aria-activedescendant="score-${index}">${rows.map(({ song, points, date }, i) => `
+        ${rows.length ? `<ul class="score-list" tabindex="0" role="listbox" aria-label="Ranked scores" aria-activedescendant="score-${index}">${rows.map(({ song, points, date, judges }, i) => `
           <li role="option" id="score-${i}" aria-selected="${i === index}" class="score-row ${i === index ? 'is-selected' : ''}">
-          <span class="accent">${number(i)}</span><span><strong>${song.title}</strong><small>${dateFormat.format(date)}</small></span><strong>${points} <small>PTS</small></strong></li>`).join('')}</ul>` : '<div class="empty-screen"><strong>No scores for this song</strong><span>Finish a demo performance to post a result.</span></div>'}`
+          <span class="accent">${number(i)}</span><span><strong>${esc(song.title)}</strong><small>${dateFormat.format(date)}${judges ? ` · ${judges} judge${judges === 1 ? '' : 's'}` : ''}</small></span><strong>${points} <small>PTS</small></strong></li>`).join('')}</ul>` : '<div class="empty-screen"><strong>No scores for this song</strong><span>Finish a demo performance to post a result.</span></div>'}`
     } else {
       const track = playback?.track
       heading = result ? 'Performance result' : 'Now playing'
@@ -185,10 +207,10 @@ export function connect(config: SideAConfig = defaultConfig) {
       count = result ? 'SCORE' : playerState()
       body.innerHTML = result ? `
         <div class="performance"><div class="performance-art">${icon('score')}</div><strong class="result-score">${result.points}<small> / 100</small></strong>
-        <h3>${result.song.title}</h3><p>${dateFormat.format(result.date)} · Demo result</p><p>Saved to the scoreboard for this session.</p></div>` :
+        <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${result.judges ? `Judged by ${result.judges} ${result.judges === 1 ? 'phone' : 'phones'}` : 'Demo result'}</p><p>Saved to the scoreboard for this session.</p></div>` :
         `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
-        <h3>${track?.title ?? 'Ready when you are'}</h3><p>${track ? `${track.artist} · ${track.year}` : 'Select a song or start the queue.'}</p>
-        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note">Demo playback · no audio${karaoke ? ' or microphone' : ''}</p></div>`
+        <h3>${esc(track?.title ?? 'Ready when you are')}</h3><p>${track ? `${esc(track.artist)}${track.year ? ` · ${track.year}` : ''}` : 'Select a song or start the queue.'}</p>
+        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note" id="judge-note">${judgeNote()}</p></div>`
     }
 
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? 'KARAOKE MODE' : 'JUKEBOX MODE'}`
@@ -196,13 +218,17 @@ export function connect(config: SideAConfig = defaultConfig) {
     get('view-title').textContent = heading
     get('view-kicker').textContent = kicker
     get('view-count').textContent = count
+    const utilityButtonsHidden = view === 'remote' || view === 'playing' || view === 'scores'
+    get('import-songs').toggleAttribute('hidden', utilityButtonsHidden)
+    get('fetch-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('menu-list').innerHTML = menu(karaoke, view)
-    get('hints').innerHTML = hints(karaoke, view)
+    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1)
     get('queue-count').textContent = String(queue().length).padStart(2, '0')
     get('queue-preview').innerHTML = queue().length
-      ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${item.title}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
+      ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
       : `<div class="queue-empty"><strong>Queue is empty</strong><small>Press Enter to add a ${karaoke ? 'song' : 'record'}.</small></div>`
     drawPlayer()
+    remote?.pushLibrary()
     if (focus || hadFocus) {
       const listbox = body.querySelector<HTMLElement>('[role="listbox"]')
       listbox?.focus({ preventScroll: true })
@@ -217,6 +243,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     index = next === 'library' ? libraryIndex : 0
     draw(true)
     announce(get('view-title').textContent ?? '')
+    if (next === 'remote') void showRemote()
   }
 
   async function togglePlay() {
@@ -246,6 +273,8 @@ export function connect(config: SideAConfig = defaultConfig) {
       // resolution may require a second keypress, so keep it queued meanwhile.
       if (queuedTrack) queue().shift()
       const playableTrack = track
+      playId += 1
+      votes.clear()
       playback = { track: playableTrack, elapsed: 0, state: 'playing' }
       if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
       try {
@@ -261,32 +290,207 @@ export function connect(config: SideAConfig = defaultConfig) {
     draw()
   }
 
+  const demoPoints = (track: Song) => 78 + (track.art * 3 + scores.length) % 21
+
+  const judgeNote = () => {
+    const demo = `Demo playback · no audio${karaoke ? ' or microphone' : ''}`
+    if (!karaoke || !playback) return demo
+    if (!votes.size) return `${demo} · waiting for judges`
+    const average = [...votes.values()].reduce((sum, points) => sum + points, 0) / votes.size
+    return `${votes.size} judge${votes.size === 1 ? '' : 's'} · average ${average.toFixed(1)} / 10`
+  }
+
+  function remember(track: Song) {
+    if (history[0] === track) return
+    history.unshift(track)
+    history.length = Math.min(history.length, 20)
+  }
+
+  // Begins playing `track` right away, replacing whatever is current. Unlike the
+  // Space key this does not need a second press once a stream is resolved: the
+  // desktop shell allows autoplay, and phones cannot press keys here anyway.
+  async function startTrack(track: Song, { record = true } = {}) {
+    const previous = playback?.track
+    if (record && previous && previous !== track) remember(previous)
+    audio.stop()
+    result = undefined
+    votes.clear()
+    playId += 1
+    playback = { track, elapsed: 0, state: 'stopped' }
+    announce(`Loading ${track.title}…`, 'Starting playback')
+    draw()
+    const ready = await resolveAudio(track)
+    if (playback?.track !== track) return
+    if (!ready) {
+      playback = undefined
+      announce(`${track.title} has no playable audio.`, 'Playback failed')
+      draw()
+      return
+    }
+    try {
+      buffering = true
+      drawPlayer()
+      await audio.load(ready)
+      await audio.play()
+      if (playback?.track === track) playback.state = 'playing'
+    } catch {
+      buffering = false
+      if (playback?.track === track) playback.state = 'stopped'
+      announce(`${track.title} could not be started. Press Space to try again.`, 'Playback failed')
+    }
+    if (playback?.track === track) announce(`${playerState()}: ${track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
+    draw()
+  }
+
   function finish() {
     if (!playback) return
+    const finished = playback.track
+    remember(finished)
     if (karaoke) {
-      result = { song: playback.track, points: 78 + (playback.track.art * 3 + scores.length) % 21, date: new Date() }
+      audio.stop()
+      buffering = false
+      const scoresGiven = [...votes.values()]
+      // Judges rate 1-10 from their phones; with nobody judging, fall back to a demo score.
+      const points = scoresGiven.length
+        ? Math.round(scoresGiven.reduce((sum, value) => sum + value, 0) / scoresGiven.length * 10)
+        : demoPoints(finished)
+      result = { song: finished, points, date: new Date(), judges: scoresGiven.length || undefined }
       scores.push(result)
       playback = undefined
+      votes.clear()
       open('playing')
-      announce(`Demo score: ${result.points} points for ${result.song.title}`)
+      announce(`${scoresGiven.length ? 'Score' : 'Demo score'}: ${result.points} points for ${result.song.title}`)
       return
     }
     const next = queue().shift()
-    playback = next ? { track: next, elapsed: 0, state: 'playing' } : undefined
-    if (next) {
-      void resolveAudio(next).then(playableTrack => {
-        if (!playableTrack) {
-          playback = undefined
-          announce(`${next.title} has no playable audio.`, 'Playback failed')
-          draw()
-          return
-        }
-        playback = { track: playableTrack, elapsed: 0, state: 'playing' }
-        buffering = true
-        return audio.load(playableTrack).then(() => audio.play()).catch(() => { buffering = false; drawPlayer(); announce(`Unable to play ${next.title}.`, 'Playback failed') })
-      })
-    }
+    if (next) void startTrack(next, { record: false })
+    else playback = undefined
     if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
+    draw()
+  }
+
+  async function skipNext() {
+    const next = queue().shift()
+    if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
+    if (next) return startTrack(next)
+    if (playback) {
+      remember(playback.track)
+      audio.stop()
+      buffering = false
+      playback = undefined
+      announce('End of the queue', 'Queue finished')
+    }
+    draw()
+  }
+
+  async function skipPrevious() {
+    const current = playback?.track
+    // Like any player: late into a song, "previous" restarts it instead.
+    if (current && playback!.elapsed > 3) return startTrack(current, { record: false })
+    const earlier = history.shift()
+    if (!earlier) return current ? startTrack(current, { record: false }) : undefined
+    if (current) queue().unshift(current)
+    return startTrack(earlier, { record: false })
+  }
+
+  const toLite = (song: Song): SongLite => ({
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    album: song.album,
+    year: song.year,
+    duration: song.duration,
+    artworkUrl: safeArtworkUrl(song.artworkUrl),
+    art: song.art,
+  })
+
+  // Songs sent from a phone are matched to the library first so they share its
+  // resolved audio; anything else becomes a new online record.
+  function songFromRemote(lite: SongLite): Song {
+    const key = (value: string) => value.trim().toLowerCase()
+    const known = [...librarySongs, ...queue(), ...history].find(song => song.id === lite.id ||
+      (key(song.title) === key(lite.title) && key(song.artist) === key(lite.artist)))
+    if (known) return known
+    const song: Song = { ...lite, source: 'remote', karaoke: true, metadataStatus: 'enriched' }
+    return song
+  }
+
+  const remoteSnapshot = (): RemoteState => {
+    const song = playback?.track
+    const judged = [...votes.values()]
+    return {
+      mode: karaoke ? 'karaoke' : 'jukebox',
+      karaokeAvailable: config.karaokeEnabled,
+      now: playback && song ? {
+        playId,
+        song: toLite(song),
+        state: isLoading() ? 'loading' : playback.state,
+        elapsed: playback.elapsed,
+        duration: song.duration,
+      } : undefined,
+      queue: queue().map(toLite),
+      history: history.map(toLite),
+      judging: karaoke && playback ? { votes: judged.length, average: judged.length ? judged.reduce((sum, points) => sum + points, 0) / judged.length : 0 } : undefined,
+      result: result ? { title: result.song.title, points: result.points, judges: result.judges ?? 0 } : undefined,
+      at: Date.now(),
+    }
+  }
+
+  function runRemoteCommand(clientId: string, command: RemoteCommand) {
+    switch (command.type) {
+      case 'toggle':
+        if (playback) void togglePlay()
+        else {
+          const next = queue().shift()
+          if (next) void startTrack(next)
+          else announce('The queue is empty. Add a song from your phone.', 'Queue empty')
+        }
+        break
+      case 'next': void skipNext(); break
+      case 'previous': void skipPrevious(); break
+      case 'enqueue': {
+        const song = songFromRemote(command.song)
+        queue().push(song)
+        draw()
+        announce(`${song.title} added to queue from a phone. ${queue().length} tracks queued.`)
+        break
+      }
+      case 'playNext': {
+        const song = songFromRemote(command.song)
+        queue().unshift(song)
+        draw()
+        announce(`${song.title} will play next.`)
+        break
+      }
+      case 'playNow': void startTrack(songFromRemote(command.song)); break
+      case 'remove': {
+        // The index can be stale by the time it arrives; the id makes it safe.
+        if (queue()[command.index]?.id !== command.id) break
+        const [removed] = queue().splice(command.index, 1)
+        if (view === 'queue') index = Math.max(0, Math.min(index, queue().length - 1))
+        draw()
+        announce(`${removed.title} removed from queue`)
+        break
+      }
+      case 'judge':
+        if (!karaoke || !playback) break
+        votes.set(clientId, command.points)
+        draw()
+        break
+      case 'reveal':
+        if (karaoke && playback) finish()
+        break
+    }
+  }
+
+  async function showRemote() {
+    pairing = undefined
+    networkIndex = 0
+    draw()
+    const current = await remote?.pairing()
+    if (view !== 'remote') return
+    pairing = current
+    remotes = current?.remotes ?? remotes
     draw()
   }
 
@@ -358,7 +562,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
     const key = event.key.toLowerCase()
-    if (!['1', '2', '3', '4', 'k', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return
+    if (!['1', '2', '3', '4', '5', 'k', 'r', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return
     event.preventDefault()
     if (event.repeat && !key.startsWith('arrow')) return
 
@@ -373,8 +577,16 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
-    else if (key === '4' && karaoke) open('scores')
-    else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
+    else if (key === '4') open('remote')
+    else if (key === '5' && karaoke) open('scores')
+    else if (key === 'r' && view === 'remote') {
+      pairing = undefined
+      draw()
+      void remote?.pairing(true).then(current => { pairing = current; remotes = 0; draw(); announce('New pairing code created. Phones using the old code were disconnected.') })
+    } else if ((key === 'arrowleft' || key === 'arrowright') && view === 'remote') {
+      const count = pairing?.urls.length ?? 0
+      if (count > 1) { networkIndex = (networkIndex + (key === 'arrowleft' ? -1 : 1) + count) % count; draw() }
+    } else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
       audio.stop()
@@ -406,11 +618,21 @@ export function connect(config: SideAConfig = defaultConfig) {
     }
   })
 
+  remote = startRemoteHost({
+    state: remoteSnapshot,
+    library: () => library().map(toLite),
+    command: runRemoteCommand,
+    remotes: count => {
+      remotes = count
+      if (view === 'remote') draw()
+    },
+  })
   draw()
   // Auto-fetch only when no local or cached records are available. A local
   // import populates the library first, so it never triggers a remote fetch.
   void fetchCatalog()
   window.addEventListener('beforeunload', () => {
+    remote?.close()
     audio.dispose()
     localUrls.forEach(url => URL.revokeObjectURL(url))
   }, { once: true })
