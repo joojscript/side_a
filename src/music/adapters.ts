@@ -212,6 +212,15 @@ export class BrowserAudioPlayer implements AudioPlayerPort {
 				state: this.audio.ended ? "stopped" : "paused",
 			}),
 		);
+		// `loadedmetadata` and the first `timeupdate` can fire before any sound is
+		// audible on a piped stream, so buffering is tracked by the media element's
+		// own waiting/playing events instead.
+		this.audio.addEventListener("waiting", () =>
+			this.emit({ type: "buffering", buffering: true }),
+		);
+		this.audio.addEventListener("playing", () =>
+			this.emit({ type: "buffering", buffering: false }),
+		);
 		this.audio.addEventListener("ended", () => this.emit({ type: "ended" }));
 		this.audio.addEventListener("error", () =>
 			this.emit({

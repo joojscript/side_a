@@ -134,6 +134,11 @@
   .catalog-loading { min-height: 280px; align-content: center; justify-items: center; text-align: center; gap: 8px; }
   .loading-spinner { width: 30px; height: 30px; border: 2px solid #655638; border-top-color: var(--accent); border-radius: 50%; animation: catalog-spin .8s linear infinite; }
   @keyframes catalog-spin { to { transform: rotate(360deg); } }
+  .loading-spinner.is-small { display: inline-block; width: 10px; height: 10px; border-width: 1.5px; vertical-align: -1px; }
+  .meter.is-loading { position: relative; overflow: hidden; }
+  .meter.is-loading::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: meter-scan 1.1s ease-in-out infinite; }
+  @keyframes meter-scan { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (prefers-reduced-motion: reduce) { .loading-spinner, .meter.is-loading::after { animation-duration: 3s; } }
   .track-list, .score-list { list-style: none; margin: 0; padding: 6px 8px; max-height: 421px; overflow: auto; scrollbar-color: #8e7950 #252218; background: #171912; }
   .track-list:focus-visible, .score-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .track, .score-row {
@@ -154,7 +159,7 @@
     box-shadow: inset 3px 0 var(--accent), inset 0 0 13px #1115;
   }
   .track-index { color: var(--brass); text-align: center; font: 500 14px var(--mono); }
-  .is-selected .track-index { color: var(--accent); font-size: 20px; }
+  .is-selected .track-index { color: var(--accent); font-size: 15px; }
   .sleeve { display: block; width: 100%; border: 1px solid #bd9a6570; border-radius: 2px; }
   .artwork-frame { position: relative; display: block; width: 100%; aspect-ratio: 1; min-width: 0; }
   .artwork-frame > .sleeve { position: absolute; inset: 0; height: 100%; }

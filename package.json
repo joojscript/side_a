@@ -1,7 +1,7 @@
 {
   "name": "@joojscript/side_a",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "astro dev",
@@ -24,7 +24,8 @@
     "@tanstack/react-query-devtools": "^5.108.9",
     "astro": "^5.18.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "youtube-dl-exec": "^3.1.20"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
