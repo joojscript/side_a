@@ -79,6 +79,17 @@ export function connect(config: SideAConfig = defaultConfig) {
     return request
   }
 
+  function updatePlayerProgress() {
+    const elapsed = playback?.elapsed ?? 0
+    const duration = playback?.track.duration ?? 0
+    const progress = duration ? Math.min(100, (elapsed / duration) * 100) : 0
+    const times = get('player').querySelectorAll<HTMLElement>('.player-time')
+    if (times[0]) times[0].textContent = clock(elapsed)
+    if (times[1]) times[1].textContent = clock(duration)
+    const progressBar = get('player').querySelector<HTMLElement>('.progress-bar span')
+    if (progressBar) progressBar.style.width = `${progress}%`
+  }
+
   function drawPlayer() {
     const song = playback?.track
     const elapsed = playback?.elapsed ?? 0
@@ -235,7 +246,12 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   audio.subscribe(event => {
     if (!playback) return
-    if (event.type === 'time') { playback.elapsed = event.elapsed; if (event.duration && !playback.track.duration) playback.track.duration = event.duration }
+    if (event.type === 'time') {
+      playback.elapsed = event.elapsed
+      if (event.duration && !playback.track.duration) playback.track.duration = event.duration
+      updatePlayerProgress()
+      return
+    }
     if (event.type === 'state') playback.state = event.state
     if (event.type === 'error') { playback.state = 'stopped'; announce(event.message) }
     if (event.type === 'ended') finish()
