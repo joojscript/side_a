@@ -162,16 +162,26 @@ async function pairing(request: Request, context: RemoteContext): Promise<Pairin
     // The standalone Astro server is intentionally bound to loopback. Use the
     // numeric address here: `localhost` may resolve to ::1 first even though
     // Electron's server listens only on 127.0.0.1.
-    const localOrigin = `http://127.0.0.1:${requestUrl.port || '4321'}`
+    const localPort = process.env.PORT || requestUrl.port || '4321'
+    const localOrigin = `http://127.0.0.1:${localPort}`
     const port = await context.startLan?.(localOrigin)
     if (!port) return { ...base, error: 'The network listener is unavailable.' }
     return {
       ...base,
-      urls: lanAddresses().map(({ address, name }) => ({
-        address,
-        name,
-        url: `http://${address}:${port}/remote?t=${hub.token}`,
-      })),
+      urls: [
+        {
+          address: 'the-side-a.local',
+          name: 'Bonjour · recommended for iPhone',
+          kind: 'bonjour',
+          url: `http://the-side-a.local:${port}/remote?t=${hub.token}`,
+        },
+        ...lanAddresses().map(({ address, name }) => ({
+          address,
+          name,
+          kind: 'address' as const,
+          url: `http://${address}:${port}/remote?t=${hub.token}`,
+        })),
+      ],
     }
   } catch (error) {
     console.error('Remote control listener failed', error)

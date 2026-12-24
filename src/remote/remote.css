@@ -32,7 +32,7 @@ body {
   overscroll-behavior-y: none;
 }
 
-.remote { min-height: 100dvh; display: flex; flex-direction: column; }
+.remote { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .remote [hidden] { display: none !important; }
 .remote button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 .remote ul { list-style: none; margin: 0; padding: 0; }
@@ -172,6 +172,8 @@ body {
 
 /* ---- pairing gate ------------------------------------------------------- */
 .gate { flex: 1; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 32px 28px; text-align: center; }
+.startup-disc { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: repeating-radial-gradient(circle, #171811 0 5px, #29291d 6px 7px); box-shadow: 0 0 0 1px #9b7840, 0 0 0 5px #241e14, 0 0 0 6px #67502b; }
+.startup-disc i { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--glow); }
 .gate-brand { width: 96px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #9b7840, 0 0 0 5px #241e14, 0 0 0 6px #67502b; }
 .gate-brand svg { display: block; width: 100%; }
 .gate h1 { margin: 10px 0 0; font: 600 34px/1.02 var(--condensed); }

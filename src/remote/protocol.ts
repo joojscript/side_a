@@ -59,7 +59,7 @@ export type HostEvent =
 
 export type Pairing = {
   /** Phone URLs, one per usable network interface. */
-  urls: { url: string; address: string; name: string }[]
+  urls: { url: string; address: string; name: string; kind?: 'bonjour' | 'address' }[]
   remotes: number
   error?: string
 }

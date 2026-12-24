@@ -42,34 +42,49 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
   return element
 }
 
-const storage = {
+const persistentStorage = {
   get(key: string) {
     try { return localStorage.getItem(key) } catch { return null }
   },
   set(key: string, value: string) {
-    try { localStorage.setItem(key, value) } catch { /* private mode */ }
+    try { localStorage.setItem(key, value) } catch { /* Safari private/restricted storage */ }
+  },
+}
+
+const session = {
+  get(key: string) {
+    try { return sessionStorage.getItem(key) } catch { return null }
+  },
+  set(key: string, value: string) {
+    try { sessionStorage.setItem(key, value) } catch { /* Safari private/restricted storage */ }
   },
 }
 
 const randomId = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(12))
+  const bytes = new Uint8Array(12)
+  // getRandomValues is normally available even on an HTTP LAN origin, but
+  // older/restricted WebKit contexts can omit it. The id identifies a tab for
+  // voting and is not a secret, so a Math.random fallback is sufficient.
+  const webCrypto = (globalThis as typeof globalThis & { crypto?: Crypto }).crypto
+  if (typeof webCrypto?.getRandomValues === 'function') webCrypto.getRandomValues(bytes)
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256)
   return Array.from(bytes, byte => byte.toString(36).padStart(2, '0')).join('')
 }
 
 export function start() {
   const app = document.getElementById('app')!
   const params = new URLSearchParams(location.search)
-  const token = params.get('t') ?? storage.get('sidea.token') ?? ''
-  if (params.get('t')) storage.set('sidea.token', token)
-  const clientId = storage.get('sidea.cid') ?? randomId()
-  storage.set('sidea.cid', clientId)
+  const token = params.get('t') ?? persistentStorage.get('sidea.token') ?? ''
+  if (params.get('t')) persistentStorage.set('sidea.token', token)
+  const clientId = persistentStorage.get('sidea.cid') ?? randomId()
+  persistentStorage.set('sidea.cid', clientId)
 
   let state: RemoteState | undefined
   let stateReceivedAt = 0
   let library: SongLite[] = []
   let hostOnline = false
   let connection: Connection = 'connecting'
-  let tab: Tab = (['playing', 'songs', 'queue'] as Tab[]).find(name => name === sessionStorage.getItem('sidea.tab')) ?? 'playing'
+  let tab: Tab = (['playing', 'songs', 'queue'] as Tab[]).find(name => name === session.get('sidea.tab')) ?? 'playing'
   let query = ''
   let online: SongLite[] | undefined
   let onlineLoading = false
@@ -133,7 +148,7 @@ export function start() {
 
   function setTab(next: Tab) {
     tab = next
-    try { sessionStorage.setItem('sidea.tab', next) } catch { /* ignore */ }
+    session.set('sidea.tab', next)
     for (const [name, button] of tabButtons) {
       button.setAttribute('aria-selected', String(name === next))
       button.tabIndex = name === next ? 0 : -1

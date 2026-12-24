@@ -1,4 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import Bonjour from 'bonjour-service'
+import type { Service } from 'bonjour-service'
 import { handleRemote } from './api'
 
 // The jukebox server itself stays on loopback. Phones talk to this separate,
@@ -10,7 +12,15 @@ const FIRST_PORT = Number(process.env.SIDE_A_REMOTE_PORT) || 4322
 const PORT_ATTEMPTS = 10
 const MAX_BODY_BYTES = 16_000
 
-type LanState = { server?: Server; port?: number; starting?: Promise<number>; localOrigin: string }
+type LanState = {
+  server?: Server
+  port?: number
+  starting?: Promise<number>
+  localOrigin: string
+  bonjour?: InstanceType<typeof Bonjour>
+  service?: Service
+  bonjourError?: string
+}
 const scope = globalThis as unknown as { __sideARemoteLan?: LanState }
 const state = (scope.__sideARemoteLan ??= { localOrigin: 'http://127.0.0.1:4321' })
 
@@ -112,6 +122,34 @@ async function onRequest(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+function publishBonjour(port: number) {
+  if (state.service || state.bonjourError) return
+  try {
+    const bonjour = new Bonjour(undefined, (error: Error) => {
+      state.bonjourError = error.message
+      console.warn('Remote control Bonjour advertisement failed', error.message)
+    })
+    const service = bonjour.publish({
+      name: 'The Side A Remote',
+      type: 'http',
+      protocol: 'tcp',
+      host: 'the-side-a.local',
+      port,
+      txt: { path: '/remote' },
+      probe: true,
+    })
+    service.on('error', (error: Error) => {
+      state.bonjourError = error.message
+      console.warn('Remote control Bonjour service failed', error.message)
+    })
+    state.bonjour = bonjour
+    state.service = service
+  } catch (error) {
+    state.bonjourError = error instanceof Error ? error.message : String(error)
+    console.warn('Remote control Bonjour advertisement failed', state.bonjourError)
+  }
+}
+
 function listen(port: number): Promise<Server> {
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => void onRequest(req, res))
@@ -136,6 +174,7 @@ export function ensureLanServer(localOrigin: string): Promise<number> {
       try {
         state.server = await listen(port)
         state.port = port
+        publishBonjour(port)
         return port
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error

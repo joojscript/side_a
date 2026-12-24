@@ -16,11 +16,28 @@ import '../remote/remote.css'
   </head>
   <body>
     <div id="app" class="remote">
+      <main class="gate" id="startup">
+        <div class="startup-disc" aria-hidden="true"><i></i></div>
+        <h1>Opening the remote…</h1>
+        <p>Connecting to The Side A on your network.</p>
+        <span class="spinner is-large" aria-hidden="true"></span>
+      </main>
       <noscript><p class="gate-note">The remote control needs JavaScript.</p></noscript>
     </div>
     <script>
       import { start } from '../remote/client'
-      start()
+
+      try {
+        start()
+      } catch (error) {
+        console.error('Remote control could not start', error)
+        const startup = document.getElementById('startup')
+        if (startup) {
+          startup.querySelector('h1')!.textContent = 'The remote could not open'
+          startup.querySelector('p')!.textContent = 'Reload this page. If it still does not open, scan the code on the jukebox again.'
+          startup.querySelector('.spinner')?.remove()
+        }
+      }
     </script>
   </body>
 </html>

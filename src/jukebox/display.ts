@@ -36,7 +36,7 @@ export const songRow = (song: Song, index: number, selected: boolean, queued = 0
 
 const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${symbol}</kbd><span>${label}</span></div>`
 export const hints = (mode: boolean, view: string, multipleNetworks = false) => {
-  if (view === 'remote') return (multipleNetworks ? key('← →', 'Network') : '') + key('R', 'New code') + key('Esc', 'Back')
+  if (view === 'remote') return (multipleNetworks ? key('← →', 'Address') : '') + key('R', 'New code') + key('Esc', 'Back')
   if (view === 'scores') return key('↑ ↓', 'Browse') + key('← →', 'Scope') + key('Esc', 'Back')
   if (view === 'queue') return key('↑ ↓', 'Browse') + key('Del', 'Remove') + key('Space', 'Play / Pause') + key('Esc', 'Back')
   if (view === 'playing') return key('Space', 'Play / Pause') + key('X', 'Stop') + (mode ? key('D', 'Demo result') : '') + key('Esc', 'Back')
@@ -111,7 +111,7 @@ export const remotePanel = ({ pairing, selected, remotes }: RemoteView) => {
     <div class="remote-panel">
       <figure class="remote-code">
         <div class="qr-plate">${qrSvg(target.url, 'QR code that opens the remote control on your phone')}</div>
-        <figcaption>Scan with your phone camera</figcaption>
+        <figcaption>${target.kind === 'bonjour' ? 'Recommended · iPhone & Android' : 'Direct IP fallback'} · scan with camera</figcaption>
       </figure>
       <div class="remote-info">
         <h3>Your phone is the remote.</h3>
@@ -121,7 +121,7 @@ export const remotePanel = ({ pairing, selected, remotes }: RemoteView) => {
           <li><span class="step-number">2</span><div><strong>Scan the code</strong><small>Open your camera and point it at the code. Tap the link that appears — there is nothing to install.</small></div></li>
           <li><span class="step-number">3</span><div><strong>Take control</strong><small>Search for songs, add them to the queue and rate each performance.</small></div></li>
         </ol>
-        <div class="remote-link"><small>Can’t scan? Type this address into your phone’s browser</small><code>${link}</code>${pairing.urls.length > 1 ? `<small class="remote-network">Network ${selected + 1} of ${pairing.urls.length} · ${escapeHtml(target.name)}</small>` : ''}</div>
+        <div class="remote-link"><small>Can’t scan? Type this address into your phone’s browser</small><code>${link}</code>${pairing.urls.length > 1 ? `<small class="remote-network">Option ${selected + 1} of ${pairing.urls.length} · ${escapeHtml(target.name)}</small>` : ''}</div>
         <div class="remote-status ${remotes ? 'is-connected' : ''}" role="status"><span class="lamp" aria-hidden="true"></span>${remotes ? `${remotes} device${remotes === 1 ? '' : 's'} connected` : 'Waiting for a device'}</div>
       </div>
     </div>`
