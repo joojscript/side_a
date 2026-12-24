@@ -1,5 +1,6 @@
 @layer components {
   .import-button { border: 1px solid #b68c48; color: var(--cream); background: #241e14; padding: 8px 11px; font: 600 11px/1 var(--mono); letter-spacing: .08em; cursor: pointer; }
+  .import-button[hidden] { display: none; }
   .import-button:hover { color: var(--accent); border-color: var(--accent); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .player-song .disc { overflow: hidden; }
@@ -254,4 +255,36 @@
     .mode-strip, .selection-head { padding-inline: 8px; }
     .mode-strip .section-label { letter-spacing: 0; }
   }
+
+  /* Remote control screen */
+  .remote-panel { flex: 1; display: grid; grid-template-columns: minmax(190px, 270px) minmax(0, 1fr); gap: clamp(18px, 4vw, 40px); align-items: center; padding: clamp(14px, 3vw, 28px); }
+  .remote-code { margin: 0; display: grid; gap: 10px; justify-items: center; }
+  .qr-plate { position: relative; width: 100%; aspect-ratio: 1; padding: 6px; background: #f7e5bc; border-radius: 4px; box-shadow: 0 0 0 1px #9b7840, 0 0 0 5px #241e14, 0 0 0 6px #67502b, 0 0 26px #0009; --qr-light: #f7e5bc; --qr-dark: #141812; }
+  .qr-plate .qr-code { display: block; width: 100%; height: 100%; }
+  .remote-code figcaption { font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); text-align: center; }
+  .remote-info { display: grid; gap: 12px; min-width: 0; }
+  .remote-info h3 { font: 600 clamp(28px, 4vw, 44px)/1 var(--condensed); color: var(--cream); }
+  .remote-lede { color: var(--soft); font: 500 17px/1.3 var(--condensed); max-width: 46ch; }
+  .remote-steps { list-style: none; display: grid; gap: 9px; margin: 2px 0; }
+  .remote-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
+  .step-number { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #9b7840; border-radius: 50%; background: #1b1a13; color: var(--accent); font: 600 12px var(--mono); }
+  .remote-steps strong { display: block; font: 600 19px/1.1 var(--condensed); color: var(--cream); }
+  .remote-steps small { display: block; margin-top: 2px; color: var(--soft); font: 500 15px/1.25 var(--condensed); }
+  .remote-link { display: grid; gap: 4px; padding: 9px 11px; border: 1px dashed #675435; border-radius: 4px; background: #181710; min-width: 0; }
+  .remote-link small { color: var(--soft); font: 500 14px var(--condensed); }
+  .remote-link code { font: 500 14px/1.35 var(--mono); color: var(--cream); overflow-wrap: anywhere; }
+  .remote-host { color: var(--accent); }
+  .remote-path { color: var(--soft); }
+  .remote-network { font: 400 12px var(--mono) !important; letter-spacing: .06em; }
+  .remote-status { display: inline-flex; align-items: center; gap: 8px; justify-self: start; font: 600 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); border: 1px solid #675435; border-radius: 3px; background: #1b1a13; padding: 6px 9px; }
+  .remote-status .lamp { background: #6d6246; box-shadow: none; }
+  .remote-status.is-connected { color: var(--accent); border-color: var(--accent); }
+  .remote-status.is-connected .lamp { background: var(--accent); box-shadow: 0 0 9px var(--glow); }
+  .remote-status:not(.is-connected) .lamp { animation: remote-wait 1.6s ease-in-out infinite; }
+  @keyframes remote-wait { 50% { opacity: .25; } }
+  @media (max-width: 640px) {
+    .remote-panel { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+    .remote-code { width: min(100%, 250px); justify-self: center; }
+  }
+  @media (prefers-reduced-motion: reduce) { .remote-status:not(.is-connected) .lamp { animation: none; } }
 }

@@ -1,6 +1,8 @@
 import type { Song } from '../music/domain'
 export type { Song } from '../music/domain'
 import { defaultConfig, type SideAConfig } from './config'
+import type { Pairing } from '../remote/protocol'
+import { qrSvg } from '../remote/qr'
 
 // Songs are loaded from the configured catalog service at runtime. Keeping this
 // empty prevents stale hard-coded records from being shown before the response.
@@ -20,13 +22,10 @@ const paths = {
   spark: '<path d="M12 1c0 7-4 11-11 11 7 0 11 4 11 11 0-7 4-11 11-11-7 0-11-4-11-11Z" fill="currentColor" stroke="none"/>',
 }
 export const icon = (name: keyof typeof paths) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`
-export const art = (song: Song) => {
-  const palette = [['#4e2d19', '#da9a54'], ['#203e50', '#7db5c3'], ['#4d251e', '#db8255'], ['#404927', '#bac27b'], ['#4b2a47', '#d28eb3'], ['#204847', '#77c1a9'], ['#47352a', '#dab27c'], ['#4e241f', '#cb7159']]
-  const [dark, light] = palette[song.art]
-  return `<svg class="sleeve" aria-hidden="true" viewBox="0 0 48 48"><rect width="48" height="48" fill="${dark}"/><path d="M1 38 39 0h9v10L10 48H0z" fill="${light}" opacity=".23"/><path d="M0 5h48M0 42h48M4 0v48m40-48v48" stroke="${light}" opacity=".45"/><g transform="translate(${song.art % 2 ? 27 : 22} 24)"><circle r="14" fill="#141519"/><circle r="11" fill="none" stroke="${light}" opacity=".35"/><circle r="8" fill="none" stroke="${light}" opacity=".28"/><circle r="5" fill="${light}"/><circle r="1.3" fill="#161616"/></g><path d="M7 8h13M7 10h8m20 28h6" stroke="${light}"/></svg>`
-}
+export { art } from './sleeve'
+import { art } from './sleeve'
 
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
+export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
 
 export const songRow = (song: Song, index: number, selected: boolean, queued = 0, best?: number) => `
   <li id="track-${index}" role="option" aria-selected="${selected}" class="track ${selected ? 'is-selected' : ''}">
@@ -36,7 +35,8 @@ export const songRow = (song: Song, index: number, selected: boolean, queued = 0
   </li>`
 
 const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${symbol}</kbd><span>${label}</span></div>`
-export const hints = (mode: boolean, view: string) => {
+export const hints = (mode: boolean, view: string, multipleNetworks = false) => {
+  if (view === 'remote') return (multipleNetworks ? key('← →', 'Address') : '') + key('R', 'New code') + key('Esc', 'Back')
   if (view === 'scores') return key('↑ ↓', 'Browse') + key('← →', 'Scope') + key('Esc', 'Back')
   if (view === 'queue') return key('↑ ↓', 'Browse') + key('Del', 'Remove') + key('Space', 'Play / Pause') + key('Esc', 'Back')
   if (view === 'playing') return key('Space', 'Play / Pause') + key('X', 'Stop') + (mode ? key('D', 'Demo result') : '') + key('Esc', 'Back')
@@ -92,5 +92,37 @@ export const menu = (karaoke: boolean, view: string) => [
   ['1', 'library', karaoke ? 'Karaoke library' : 'Music library'],
   ['2', 'queue', 'Play queue'],
   ['3', 'playing', 'Now playing'],
-  ...(karaoke ? [['4', 'scores', 'Scoreboard']] : []),
+  ['4', 'remote', 'Remote Control'],
+  ...(karaoke ? [['5', 'scores', 'Scoreboard']] : []),
 ].map(([shortcut, name, label]) => `<li ${name === view ? 'aria-current="page" class="current"' : ''}><kbd>${shortcut}</kbd><span>${label}</span>${name === view ? '<span class="menu-arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')
+
+export type RemoteView = { pairing?: Pairing; selected: number; remotes: number }
+
+/** The Remote Control screen: a QR code plus plain-language pairing steps. */
+export const remotePanel = ({ pairing, selected, remotes }: RemoteView) => {
+  if (!pairing) return `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>Opening the remote…</strong><span>Getting this jukebox ready for your phone.</span></div>`
+  const target = pairing.urls[Math.min(selected, pairing.urls.length - 1)]
+  if (!target) {
+    return `<div class="empty-screen">${icon('queue')}<strong>${pairing.error ? 'The remote could not start' : 'No network found'}</strong><span>${escapeHtml(pairing.error ?? 'Connect this computer to Wi-Fi or a network, then open this screen again.')}</span></div>`
+  }
+  const address = target.url.replace(/^http:\/\//, '')
+  const link = `<span class="remote-host">${escapeHtml(address.split('/')[0])}</span><span class="remote-path">/${escapeHtml(address.split('/').slice(1).join('/'))}</span>`
+  return `
+    <div class="remote-panel">
+      <figure class="remote-code">
+        <div class="qr-plate">${qrSvg(target.url, 'QR code that opens the remote control on your phone')}</div>
+        <figcaption>${target.kind === 'bonjour' ? 'Recommended · iPhone & Android' : 'Direct IP fallback'} · scan with camera</figcaption>
+      </figure>
+      <div class="remote-info">
+        <h3>Your phone is the remote.</h3>
+        <p class="remote-lede">Queue songs, skip tracks and — in karaoke — judge the singer, all from the couch.</p>
+        <ol class="remote-steps">
+          <li><span class="step-number">1</span><div><strong>Join the same Wi-Fi</strong><small>Your phone and this jukebox need to be on the same network.</small></div></li>
+          <li><span class="step-number">2</span><div><strong>Scan the code</strong><small>Open your camera and point it at the code. Tap the link that appears — there is nothing to install.</small></div></li>
+          <li><span class="step-number">3</span><div><strong>Take control</strong><small>Search for songs, add them to the queue and rate each performance.</small></div></li>
+        </ol>
+        <div class="remote-link"><small>Can’t scan? Type this address into your phone’s browser</small><code>${link}</code>${pairing.urls.length > 1 ? `<small class="remote-network">Option ${selected + 1} of ${pairing.urls.length} · ${escapeHtml(target.name)}</small>` : ''}</div>
+        <div class="remote-status ${remotes ? 'is-connected' : ''}" role="status"><span class="lamp" aria-hidden="true"></span>${remotes ? `${remotes} device${remotes === 1 ? '' : 's'} connected` : 'Waiting for a device'}</div>
+      </div>
+    </div>`
+}
