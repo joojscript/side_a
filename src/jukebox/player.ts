@@ -549,7 +549,10 @@ export function connect(config: SideAConfig = defaultConfig) {
         const existing = librarySongs.findIndex(item => item.id === song.id)
         if (existing >= 0) {
           const previous = librarySongs[existing]
-          if (previous.audioUrl?.startsWith('blob:') && previous.audioUrl !== song.audioUrl) URL.revokeObjectURL(previous.audioUrl)
+          if (previous.audioUrl?.startsWith('blob:') && previous.audioUrl !== song.audioUrl) {
+            URL.revokeObjectURL(previous.audioUrl)
+            localUrls.delete(previous.audioUrl)
+          }
           librarySongs[existing] = song
         } else librarySongs.push(song)
         if (song.audioUrl?.startsWith('blob:')) localUrls.add(song.audioUrl)

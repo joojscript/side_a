@@ -20,18 +20,19 @@ describe('ItunesMetadataEnricher', () => {
 })
 
 describe('BrowserAudioPlayer', () => {
+  class FakeAudio extends EventTarget {
+    currentTime = 0
+    duration = 0
+    ended = false
+    preload = ''
+    src = ''
+    pause() {}
+    load() {}
+    play() { return Promise.resolve() }
+    removeAttribute() {}
+  }
+
   it('surfaces media errors without throwing from the event adapter', () => {
-    class FakeAudio extends EventTarget {
-      currentTime = 0
-      duration = 0
-      ended = false
-      preload = ''
-      src = ''
-      pause() {}
-      load() {}
-      play() { return Promise.resolve() }
-      removeAttribute() {}
-    }
     vi.stubGlobal('Audio', FakeAudio)
     const player = new BrowserAudioPlayer()
     const events: string[] = []
@@ -40,5 +41,19 @@ describe('BrowserAudioPlayer', () => {
     audio.dispatchEvent(new Event('error'))
     expect(events).toEqual(['This audio file could not be played.'])
     player.dispose()
+  })
+
+  it('keeps imported object URLs valid so local songs can be replayed', async () => {
+    vi.stubGlobal('Audio', FakeAudio)
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const player = new BrowserAudioPlayer()
+    const second = { ...song, id: 'local:two', audioUrl: 'blob:two' }
+
+    await player.load(song)
+    await player.load(second)
+    await player.load(song)
+    player.dispose()
+
+    expect(revokeObjectURL).not.toHaveBeenCalled()
   })
 })

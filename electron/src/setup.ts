@@ -238,8 +238,8 @@ export function setupContentSecurityPolicy(customScheme: string): void {
         ...details.responseHeaders,
         'Content-Security-Policy': [
           electronIsDev
-            ? `default-src ${customScheme}://* http://127.0.0.1:4321 'unsafe-inline' devtools://* 'unsafe-eval' data:; style-src ${customScheme}://* http://127.0.0.1:4321 'unsafe-inline' https://fonts.googleapis.com; font-src ${customScheme}://* data: https://fonts.gstatic.com; img-src ${customScheme}://* http://127.0.0.1:4321 data: https:; connect-src ${customScheme}://* http://127.0.0.1:4321; media-src ${customScheme}://* http://127.0.0.1:4321 https: data:`
-            : `default-src ${customScheme}://* 'unsafe-inline' data:; style-src ${customScheme}://* 'unsafe-inline' https://fonts.googleapis.com; font-src ${customScheme}://* data: https://fonts.gstatic.com; img-src ${customScheme}://* data: https:; connect-src ${customScheme}://*; media-src ${customScheme}://* https: data:`,
+            ? `default-src ${customScheme}://* http://127.0.0.1:4321 'unsafe-inline' devtools://* 'unsafe-eval' data:; style-src ${customScheme}://* http://127.0.0.1:4321 'unsafe-inline' https://fonts.googleapis.com; font-src ${customScheme}://* data: https://fonts.gstatic.com; img-src ${customScheme}://* http://127.0.0.1:4321 data: https:; connect-src ${customScheme}://* http://127.0.0.1:4321; media-src ${customScheme}://* http://127.0.0.1:4321 https: data: blob:`
+            : `default-src ${customScheme}://* 'unsafe-inline' data:; style-src ${customScheme}://* 'unsafe-inline' https://fonts.googleapis.com; font-src ${customScheme}://* data: https://fonts.gstatic.com; img-src ${customScheme}://* data: https:; connect-src ${customScheme}://*; media-src ${customScheme}://* https: data: blob:`,
         ],
       },
     });

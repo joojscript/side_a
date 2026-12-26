@@ -191,7 +191,6 @@ export class ItunesMetadataEnricher implements MetadataEnricherPort {
 export class BrowserAudioPlayer implements AudioPlayerPort {
 	private readonly audio = new Audio();
 	private readonly listeners = new Set<(event: PlaybackEvent) => void>();
-	private currentUrl?: string;
 	constructor() {
 		this.audio.addEventListener("loadedmetadata", () =>
 			this.emit({ type: "loaded", duration: this.audio.duration }),
@@ -234,10 +233,10 @@ export class BrowserAudioPlayer implements AudioPlayerPort {
 	}
 	async load(song: Song) {
 		this.audio.pause();
-		if (this.currentUrl?.startsWith("blob:"))
-			URL.revokeObjectURL(this.currentUrl);
-		this.currentUrl = song.audioUrl;
 		if (!song.audioUrl) throw new Error("This record has no audio source.");
+		// Object URLs are owned by the imported song library and can be replayed or
+		// queued again. Revoking one merely because another track starts leaves that
+		// library entry pointing at a permanently dead URL.
 		this.audio.src = song.audioUrl;
 		this.audio.load();
 	}
@@ -258,8 +257,6 @@ export class BrowserAudioPlayer implements AudioPlayerPort {
 	}
 	dispose() {
 		this.stop();
-		if (this.currentUrl?.startsWith("blob:"))
-			URL.revokeObjectURL(this.currentUrl);
 		this.audio.removeAttribute("src");
 		this.listeners.clear();
 	}
