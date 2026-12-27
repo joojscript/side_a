@@ -27,7 +27,8 @@ import { art } from './sleeve'
 
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
 
-export const songRow = (song: Song, index: number, selected: boolean, queued = 0, best?: number) => `
+export const songRow = (song: Song, index: number, selected: boolean, queued = 0, best?: number, heading?: string) => `
+  ${heading ? `<li class="track-group" role="presentation"><span>${escapeHtml(heading)}</span></li>` : ''}
   <li id="track-${index}" role="option" aria-selected="${selected}" class="track ${selected ? 'is-selected' : ''}">
     <span class="track-index">${selected ? '<span aria-hidden="true">▸</span>' : number(index)}</span><span class="artwork-frame">${art(song)}${song.artworkUrl ? `<img class="sleeve artwork-image" src="${escapeHtml(song.artworkUrl)}" alt="" loading="lazy" onload="this.classList.add('is-loaded')" />` : ''}</span>
     <span class="track-text"><strong>${escapeHtml(song.title)}</strong><small>${escapeHtml(song.artist)}${song.album ? ` <span>·</span> ${escapeHtml(song.album)}` : ''} <span>·</span> ${song.year ?? '—'}${song.source === 'local' ? ' · LOCAL' : song.source === 'remote' ? ' · ONLINE' : ''}</small></span>
@@ -35,12 +36,12 @@ export const songRow = (song: Song, index: number, selected: boolean, queued = 0
   </li>`
 
 const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${symbol}</kbd><span>${label}</span></div>`
-export const hints = (mode: boolean, view: string, multipleNetworks = false) => {
+export const hints = (mode: boolean, view: string, multipleNetworks = false, grouping = 'A–Z') => {
   if (view === 'remote') return (multipleNetworks ? key('← →', 'Address') : '') + key('R', 'New code') + key('Esc', 'Back')
   if (view === 'scores') return key('↑ ↓', 'Browse') + key('← →', 'Scope') + key('Esc', 'Back')
   if (view === 'queue') return key('↑ ↓', 'Browse') + key('Del', 'Remove') + key('Space', 'Play / Pause') + key('Esc', 'Back')
   if (view === 'playing') return key('Space', 'Play / Pause') + key('X', 'Stop') + (mode ? key('D', 'Demo result') : '') + key('Esc', 'Back')
-  return key('↑ ↓', 'Browse') + key('↵', 'Add to queue') + key('Space', 'Play / Pause') + key('X', 'Stop')
+  return key('↑ ↓', 'Browse') + key('G', `Group: ${grouping}`) + key('↵', 'Add to queue') + key('Space', 'Play / Pause') + key('X', 'Stop')
 }
 
 export const cabinet = (config: SideAConfig = defaultConfig) => `

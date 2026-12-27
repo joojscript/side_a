@@ -141,6 +141,9 @@
   @keyframes meter-scan { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
   @media (prefers-reduced-motion: reduce) { .loading-spinner, .meter.is-loading::after { animation-duration: 3s; } }
   .track-list, .score-list { list-style: none; margin: 0; padding: 6px 8px; max-height: 421px; overflow: auto; scrollbar-color: #8e7950 #252218; background: #171912; }
+  .track-group { position: sticky; top: 0; z-index: 2; padding: 7px 10px 5px; color: var(--accent); background: linear-gradient(#171912 75%, transparent); font: 700 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .track-group span { display: flex; align-items: center; gap: 8px; }
+  .track-group span::after { content: ''; height: 1px; flex: 1; background: color-mix(in srgb, var(--accent) 36%, transparent); }
   .track-list:focus-visible, .score-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .track, .score-row {
     display: grid;

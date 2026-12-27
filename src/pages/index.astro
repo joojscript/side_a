@@ -15,8 +15,9 @@ import { cabinet } from '../jukebox/display'
   <body>
     <div id="root" set:html={cabinet()}></div>
     <script>
+      import { loadConfig } from '../jukebox/config'
       import { connect } from '../jukebox/player'
-      connect()
+      connect(loadConfig())
     </script>
   </body>
 </html>

@@ -22,7 +22,7 @@ export const defaultCatalogQueries = [
 	"pop classics",
 ] as const;
 
-const effectiveQueries = (config: ServerCatalogConfig) =>
+export const effectiveCatalogQueries = (config: ServerCatalogConfig) =>
 	config.replaceSources
 		? config.queries
 		: [...defaultCatalogQueries, ...config.queries];
@@ -47,7 +47,7 @@ export async function fetchCatalogFromProviders(
 ): Promise<Song[]> {
 	const queries = [
 		...new Set(
-			effectiveQueries(config)
+			effectiveCatalogQueries(config)
 				.map((query) => query.trim())
 				.filter(Boolean),
 		),
@@ -62,12 +62,12 @@ export async function fetchCatalogFromProviders(
 			search: (query: string, limit: number) => itunes.searchSongs(`${query} greatest hits`, limit),
 		},
 	];
-	const limit = Math.max(1, Math.ceil(config.maxSongs / Math.max(1, queries.length)));
+	const limit = Math.max(1, Math.ceil(config.maxSongs / Math.max(1, queries.length * sources.length)));
 	const found: Song[] = [];
 	const seen = new Set<string>();
 	const publish = (metadata: LocalMetadata, source: string) => {
 		if (!metadata.title || found.length >= config.maxSongs) return;
-		const identity = `${metadata.title}:${metadata.artist ?? ""}`;
+		const identity = `${metadata.title.normalize("NFKC").trim().toLocaleLowerCase("en-US")}:${(metadata.artist ?? "").normalize("NFKC").trim().toLocaleLowerCase("en-US")}`;
 		if (seen.has(identity)) return;
 		seen.add(identity);
 		found.push(toSong(metadata, found.length, source));

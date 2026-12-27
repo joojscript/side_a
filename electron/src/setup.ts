@@ -12,6 +12,7 @@ import electronServe from 'electron-serve';
 import windowStateKeeper from 'electron-window-state';
 import { join } from 'path';
 import { fork, type ChildProcess } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 
 // Define components for a watcher to detect when the webapp is changed so we can reload in Dev mode.
 const reloadWatcher = {
@@ -105,9 +106,25 @@ export class ElectronCapacitorApp {
 
   async init(): Promise<void> {
     const serverEntry = join(app.getAppPath(), 'app', 'server', 'entry.mjs');
+    const configPath = join(app.getPath('userData'), 'config.json');
+    let sideAConfig: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(await readFile(configPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sideAConfig = parsed;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`Could not read ${configPath}`, error);
+    }
+    const songsDirectory = typeof sideAConfig.songsDirectory === 'string' ? sideAConfig.songsDirectory.trim() : '';
     this.serverProcess = fork(serverEntry, [], {
       detached: false,
-      env: { ...process.env, HOST: '127.0.0.1', PORT: '4321' },
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: '4321',
+        SIDE_A_CATALOG_DB: join(app.getPath('userData'), 'catalog.sqlite3'),
+        SIDE_A_AUDIO_CACHE: join(app.getPath('userData'), 'audio-cache'),
+        SIDE_A_SONGS_DIRECTORY: songsDirectory,
+      },
     });
     const icon = nativeImage.createFromPath(
       join(app.getAppPath(), 'assets', process.platform === 'win32' ? 'appIcon.ico' : 'appIcon.png')
@@ -134,6 +151,7 @@ export class ElectronCapacitorApp {
         // Use preload to inject the electron varriant overrides for capacitor plugins.
         // preload: join(app.getAppPath(), "node_modules", "@capacitor-community", "electron", "dist", "runtime", "electron-rt.js"),
         preload: preloadPath,
+        additionalArguments: [`--side-a-config=${Buffer.from(JSON.stringify(sideAConfig)).toString('base64url')}`],
       },
     });
     this.mainWindowState.manage(this.MainWindow);

@@ -2,18 +2,29 @@
 
 `config.json` is intentionally **not** loaded by the browser and must not be placed in `public/` or any web-served directory. Web deployments use the built-in defaults.
 
-For a desktop/native shell, copy the repository-root `config.example.json` to the shell's local application-data directory and have the shell read it before launching the web UI. The shell can pass the parsed object as `window.__SIDE_A_CONFIG__` before the app boots. Do not embed secrets: anything passed to the web UI is visible to the user.
+The Electron app reads `config.json` from its application-data directory at startup and passes the safe UI settings to the renderer. On macOS that file is:
 
-```sh
-cp config.example.json config.json
+```text
+~/Library/Application Support/The Side A/config.json
 ```
+
+Copy `config.example.json` there, then set `songsDirectory` to an absolute directory and restart the desktop app:
+
+```json
+{
+  "songsDirectory": "/Users/you/Music",
+  "audioDirectory": "/Users/you/Music"
+}
+```
+
+The directory is scanned recursively for MP3, WAV, M4A, AAC, Ogg, Opus, WebM, and FLAC files. Local metadata is persisted in the catalog database, while playback remains restricted to files discovered beneath the configured directory.
 
 ## Options
 
 - `appName`: name shown on the cabinet header.
 - `model`: model identifier shown in the footer.
-- `songsDirectory`: directory where the runtime should look for song metadata (default: `./songs`).
-- `audioDirectory`: directory where the runtime should look for audio files (default: `./audio`).
+- `songsDirectory`: directory recursively scanned for local audio files at startup. Prefer an absolute path.
+- `audioDirectory`: retained for configuration compatibility; local playback currently uses files found under `songsDirectory`.
 - `catalogQueries`: additional catalog search sources. By default these are appended to the built-in source list.
 - `replaceCatalogSources`: when `true`, use only `catalogQueries`; when `false` (default), append them to the built-in sources.
 - `catalogCacheMinutes`: how long fetched catalog results remain cached (default: `60`).
@@ -22,4 +33,4 @@ cp config.example.json config.json
 - `demoPlayback`: enables the keyboard `D` demo-result action in karaoke mode.
 - `defaultMode`: `jukebox` or `karaoke` (karaoke falls back to jukebox when disabled).
 
-The directory settings are exposed now so the same configuration file can be used by the native/runtime song loader when it is connected. The browser preview does not read local files directly; it continues to use the sample catalog.
+The browser preview cannot read arbitrary local files; configured directory scanning is available through the Electron desktop runtime.

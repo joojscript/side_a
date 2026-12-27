@@ -9,6 +9,9 @@ vite.config.*.timestamp-*
 *-debug.log*
 logs/
 *.log
+.data/
+*.sqlite3-wal
+*.sqlite3-shm
 .claude-replay.*
 .tmp-*
 /.figma/design-context/

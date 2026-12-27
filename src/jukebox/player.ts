@@ -7,6 +7,7 @@ import { loadCatalog } from '../music/catalog'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
+import { groupedLibrarySongs, groupingLabel, libraryGroupings, sortLibrarySongs, type LibraryGrouping } from './grouping'
 
 type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores'
 type Score = { song: Song; points: number; date: Date; judges?: number }
@@ -30,6 +31,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
   let scope: 'global' | 'song' = 'global'
+  let grouping: LibraryGrouping = 'alphabetical'
   let index = 0
   let libraryIndex = 0
   let playback: Playback | undefined
@@ -44,7 +46,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   let networkIndex = 0
   let remoteMarkup = ''
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs
+  const library = () => sortLibrarySongs(karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs, grouping)
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
@@ -72,6 +74,25 @@ export function connect(config: SideAConfig = defaultConfig) {
   const isLoading = () => Boolean(loadingTrack) || buffering
   const playerState = () => isLoading() ? 'LOADING' : playback?.state.toUpperCase() ?? 'IDLE'
 
+  const preloadedSongs = new Map<string, Promise<boolean>>()
+
+  function preloadAudio(song: Song): Promise<boolean> {
+    if (song.source === 'local' && song.audioUrl) return Promise.resolve(true)
+    if (song.source !== 'remote' && song.source !== 'demo') return Promise.resolve(false)
+    const existing = preloadedSongs.get(song.id)
+    if (existing) return existing
+    const request = Promise.resolve().then(() => fetch(`/api/preload?${new URLSearchParams({ title: song.title, artist: song.artist })}`, {
+      cache: 'no-store',
+    })).then(response => response.ok).catch(() => false)
+    preloadedSongs.set(song.id, request)
+    void request.then(ready => { if (!ready) preloadedSongs.delete(song.id) })
+    return request
+  }
+
+  function preloadQueue() {
+    queue().forEach(song => { void preloadAudio(song) })
+  }
+
   async function resolveAudio(song: Song): Promise<Song | undefined> {
     if (song.audioUrl && song.source === 'local') return song
     if (song.source !== 'demo' && song.source !== 'remote') return undefined
@@ -79,9 +100,18 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (existing) return existing
     loadingTrack = song
     drawPlayer()
-    const request = fetch(`/api/stream?${new URLSearchParams({ title: song.title, artist: song.artist })}`, {
-      cache: 'no-store',
-    }).then(async response => {
+    const request = (async () => {
+      const preloaded = await preloadedSongs.get(song.id)
+      if (preloaded) {
+        Object.assign(song, {
+          audioUrl: `/api/audio?${new URLSearchParams({ title: song.title, artist: song.artist })}`,
+          metadataStatus: 'enriched' as const,
+        })
+        return song
+      }
+      const response = await fetch(`/api/stream?${new URLSearchParams({ title: song.title, artist: song.artist })}`, {
+        cache: 'no-store',
+      })
       if (!response.ok) return undefined
       const stream = await response.json() as { audioUrl?: string; duration?: number }
       if (!stream.audioUrl) return undefined
@@ -91,7 +121,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         metadataStatus: 'enriched' as const,
       })
       return song
-    }).catch(() => undefined).finally(() => {
+    })().catch(() => undefined).finally(() => {
       if (loadingTrack === song) loadingTrack = undefined
       drawPlayer()
     })
@@ -176,9 +206,10 @@ export function connect(config: SideAConfig = defaultConfig) {
         : `<div class="empty-screen">${icon('record')}<strong>No songs in the library</strong><span>Use Fetch Sources or import local music.</span></div>`
       body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>Loading song library…</strong><span>Fetching records from the configured catalog sources.</span></div>` : tracks.length ? `
         <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
-        ${tracks.map((song, i) => songRow(song, i, i === index,
+        ${(isQueue ? tracks.map(song => ({ song, heading: undefined })) : groupedLibrarySongs(tracks, grouping)).map(({ song, heading }, i) => songRow(song, i, i === index,
           isQueue ? 0 : queue().filter(item => item === song).length,
-          karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined)).join('')}
+          karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined,
+          heading)).join('')}
         </ul>` : emptyMessage
     } else if (view === 'remote') {
       heading = 'Remote control'
@@ -222,7 +253,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     get('import-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('fetch-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('menu-list').innerHTML = menu(karaoke, view)
-    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1)
+    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping))
     get('queue-count').textContent = String(queue().length).padStart(2, '0')
     get('queue-preview').innerHTML = queue().length
       ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
@@ -451,6 +482,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       case 'enqueue': {
         const song = songFromRemote(command.song)
         queue().push(song)
+        void preloadAudio(song)
         draw()
         announce(`${song.title} added to queue from a phone. ${queue().length} tracks queued.`)
         break
@@ -458,6 +490,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       case 'playNext': {
         const song = songFromRemote(command.song)
         queue().unshift(song)
+        void preloadAudio(song)
         draw()
         announce(`${song.title} will play next.`)
         break
@@ -521,14 +554,15 @@ export function connect(config: SideAConfig = defaultConfig) {
     draw()
     announce('Fetching catalog sources…', 'Fetching songs')
     try {
-      const fetched = await loadCatalog({ queries: config.catalogQueries, replaceSources: config.replaceCatalogSources, cacheMinutes: config.catalogCacheMinutes, maxSongs: config.catalogMaxSongs }, undefined, force, (song, source) => {
+      const result = await loadCatalog({ queries: config.catalogQueries, replaceSources: config.replaceCatalogSources, cacheMinutes: config.catalogCacheMinutes, maxSongs: config.catalogMaxSongs }, undefined, force, (song, source) => {
         if (!librarySongs.some(existing => existing.id === song.id)) {
           librarySongs.push(song)
           draw()
         }
         announce(`Loaded ${librarySongs.length} songs · ${source}`, 'Songs arriving')
       })
-      announce(`Loaded ${fetched.length} songs from the catalog.`, 'Songs ready')
+      const refresh = result.error ? 'Saved songs loaded; sources are temporarily unavailable.' : `${result.inserted} new song${result.inserted === 1 ? '' : 's'} discovered this boot.`
+      announce(`${librarySongs.length} songs in the catalog. ${refresh}`, 'Songs ready')
     } catch {
       announce('The catalog could not be loaded. Import local music or try again.', 'Catalog unavailable')
     } finally {
@@ -565,12 +599,23 @@ export function connect(config: SideAConfig = defaultConfig) {
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
     const key = event.key.toLowerCase()
-    if (!['1', '2', '3', '4', '5', 'k', 'r', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return
+    if (!['1', '2', '3', '4', '5', 'g', 'k', 'r', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'mediatracknext', 'medianexttrack', 'mediatrackprevious', 'mediaprevioustrack'].includes(key)) return
     event.preventDefault()
     if (event.repeat && !key.startsWith('arrow')) return
 
-    if (key === 'k') {
+    if (key === 'mediatracknext' || key === 'medianexttrack') void skipNext()
+    else if (key === 'mediatrackprevious' || key === 'mediaprevioustrack') void skipPrevious()
+    else if (key === 'g' && view === 'library') {
+      const selected = selectedSong()
+      grouping = libraryGroupings[(libraryGroupings.indexOf(grouping) + 1) % libraryGroupings.length]
+      const reordered = library()
+      libraryIndex = Math.max(0, reordered.findIndex(song => song === selected))
+      index = libraryIndex
+      draw(true)
+      announce(`Grouped by ${groupingLabel(grouping)}`)
+    } else if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
+      preloadQueue()
       karaoke = !karaoke
       playback = undefined
       result = undefined
@@ -611,6 +656,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === 'enter' && view === 'library') {
       const song = selectedSong()
       queue().push(song)
+      void preloadAudio(song)
       draw()
       announce(`${song.title} added to queue. ${queue().length} tracks queued.`)
     } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {
@@ -631,9 +677,9 @@ export function connect(config: SideAConfig = defaultConfig) {
     },
   })
   draw()
-  // Auto-fetch only when no local or cached records are available. A local
-  // import populates the library first, so it never triggers a remote fetch.
-  void fetchCatalog()
+  // Every boot refreshes a rotating slice of the remote catalog. The server
+  // persists new discoveries and returns the complete accumulated library.
+  void fetchCatalog(true)
   window.addEventListener('beforeunload', () => {
     remote?.close()
     audio.dispose()
