@@ -4,6 +4,7 @@ import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, Itun
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog, loadLibrary } from '../music/catalog'
+import { activeLyricIndex, loadLyrics, type Lyrics } from '../music/lyrics'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
@@ -133,6 +134,49 @@ export function connect(config: SideAConfig = defaultConfig) {
     return request
   }
 
+  // Lyrics are looked up once per song and only while the Now playing screen is
+  // open. `lyricsState` is what the screen currently shows for the playing track.
+  type LyricsState = { track: Song; lyrics?: Lyrics | null; failed?: boolean }
+  let lyricsState: LyricsState | undefined
+  let lyricsActive = -2
+
+  function drawLyrics() {
+    const box = document.getElementById('lyrics')
+    const track = playback?.track
+    if (!box || !track) return
+    if (lyricsState?.track !== track) {
+      const current: LyricsState = lyricsState = { track }
+      loadLyrics({ title: track.title, artist: track.artist, album: track.album, duration: track.duration })
+        .then(lyrics => { current.lyrics = lyrics }, () => { current.failed = true })
+        .finally(() => { if (lyricsState === current && view === 'playing') drawLyrics() })
+    }
+    const { lyrics, failed } = lyricsState!
+    lyricsActive = -2
+    box.classList.toggle('is-synced', Boolean(lyrics?.synced))
+    if (lyrics === undefined && !failed) box.innerHTML = `<p class="lyrics-note"><span class="loading-spinner is-small" aria-hidden="true"></span> ${t('lyrics.loading')}</p>`
+    else if (failed) box.innerHTML = `<p class="lyrics-note">${t('lyrics.failed')}</p>`
+    else if (!lyrics) box.innerHTML = `<p class="lyrics-note">${t('lyrics.none')}</p>`
+    else if (lyrics.synced) box.innerHTML = lyrics.synced.map((line, i) => `<p class="lyric-line" data-line="${i}">${line.text ? esc(line.text) : '♪'}</p>`).join('')
+    else if (lyrics.plain) box.innerHTML = lyrics.plain.split(/\n{2,}/).map(block => `<p class="lyric-block">${esc(block).replace(/\n/g, '<br>')}</p>`).join('')
+    else box.innerHTML = `<p class="lyrics-note">${t('lyrics.instrumental')}</p>`
+    updateLyricsPosition()
+  }
+
+  function updateLyricsPosition() {
+    const lines = lyricsState?.track === playback?.track ? lyricsState?.lyrics?.synced : undefined
+    const box = document.getElementById('lyrics')
+    if (!lines || !box || !playback) return
+    const active = activeLyricIndex(lines, playback.elapsed)
+    if (active === lyricsActive) return
+    lyricsActive = active
+    box.querySelector('.is-current')?.classList.remove('is-current')
+    const row = box.querySelector<HTMLElement>(`[data-line="${active}"]`)
+    if (!row) return
+    row.classList.add('is-current')
+    // Scroll only the lyrics box, keeping the current line near its middle.
+    box.scrollTo({ top: row.offsetTop - box.offsetTop - (box.clientHeight - row.offsetHeight) / 2, behavior: 'smooth' })
+  }
+
   function updatePlayerProgress() {
     const elapsed = playback?.elapsed ?? 0
     const duration = playback?.track.duration ?? 0
@@ -146,6 +190,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (progressBar) progressBar.style.width = `${progress}%`
     const playTime = document.getElementById('play-time')
     if (playTime && playback) playTime.textContent = `${clock(elapsed)} / ${clock(duration)}`
+    updateLyricsPosition()
   }
 
   function drawPlayer() {
@@ -243,9 +288,11 @@ export function connect(config: SideAConfig = defaultConfig) {
       body.innerHTML = result ? `
         <div class="performance"><div class="performance-art">${icon('score')}</div><strong class="result-score">${result.points}<small> / 100</small></strong>
         <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${result.judges ? t('result.judgedBy', { count: result.judges, phones: t(result.judges === 1 ? 'result.phone' : 'result.phones') }) : t('result.demo')}</p><p>${t('result.saved')}</p></div>` :
-        `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
-        <h3>${esc(track?.title ?? t('player.readyWhen'))}</h3><p>${track ? `${esc(track.artist)}${track.year ? ` · ${track.year}` : ''}` : t('player.selectOrQueue')}</p>
-        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note" id="judge-note">${judgeNote()}</p></div>`
+        `<div class="performance ${track ? 'has-song' : ''}"><div class="performance-art ${track ? 'is-cover' : ''}">${track ? `<span class="artwork-frame">${art(track)}${track.artworkUrl ? `<img class="artwork-image" src="${esc(track.artworkUrl)}" alt="" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded')" />` : ''}</span>` : icon(karaoke ? 'mic' : 'record')}</div>
+        <div class="performance-text"><h3>${esc(track?.title ?? t('player.readyWhen'))}</h3><p>${track ? `${esc(track.artist)}${track.album ? ` · ${esc(track.album)}` : ''}${track.year ? ` · ${track.year}` : ''}` : t('player.selectOrQueue')}</p>
+        <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note" id="judge-note">${judgeNote()}</p></div>
+        ${track ? `<div class="lyrics" id="lyrics" tabindex="0" aria-label="${t('lyrics.heading')}"></div>` : ''}</div>`
+      if (!result && track) drawLyrics()
     }
 
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? t('mode.karaoke') : t('mode.jukebox')}`

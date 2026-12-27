@@ -222,6 +222,23 @@
   .empty-screen span, .performance p { color: var(--soft); font: 500 17px/1.25 var(--condensed); }
   .performance-art { width: 102px; color: var(--brass); }
   .performance .demo-note, .score-note { font: 400 14px var(--mono); color: var(--soft); }
+  .performance.has-song { grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); grid-template-areas: "art lyrics" "text lyrics"; justify-items: stretch; place-content: start stretch; text-align: left; column-gap: 22px; row-gap: 14px; }
+  .performance.has-song .performance-art { grid-area: art; width: 100%; }
+  .performance.has-song .performance-text { grid-area: text; display: grid; gap: 4px; align-content: start; min-width: 0; }
+  .performance.has-song .performance-text h3 { font-size: clamp(24px, 3vw, 34px); overflow-wrap: anywhere; }
+  .performance-art.is-cover .artwork-frame { border: 1px solid #9f7f4c; box-shadow: 0 10px 24px #0008; }
+  .performance-art.is-cover .artwork-frame > svg, .performance-art.is-cover .artwork-frame > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .performance-art.is-cover .artwork-frame > .artwork-image { opacity: 0; transition: opacity 180ms ease; }
+  .performance-art.is-cover .artwork-frame > .artwork-image.is-loaded { opacity: 1; }
+  .lyrics { grid-area: lyrics; align-self: stretch; min-height: 0; max-height: 360px; overflow-y: auto; padding: 4px 10px 4px 0; scrollbar-width: thin; scrollbar-color: #59482c transparent; mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent); }
+  .lyrics:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+  .lyrics .lyric-line, .lyrics .lyric-block { margin: 0 0 8px; font: 500 21px/1.25 var(--condensed); color: var(--soft); text-align: left; }
+  .lyrics .lyric-block { color: var(--cream); font-size: 19px; }
+  .lyrics.is-synced { padding-block: 120px; }
+  .lyrics.is-synced .lyric-line { opacity: .5; transition: opacity 200ms ease, color 200ms ease; }
+  .lyrics.is-synced .lyric-line.is-current { opacity: 1; color: var(--accent); text-shadow: 0 0 14px var(--glow); }
+  .lyrics .lyrics-note { display: flex; align-items: center; gap: 8px; margin: 0; font: 400 14px var(--mono); color: var(--soft); }
+  @media (max-width: 760px) { .performance.has-song { grid-template-columns: 1fr; grid-template-areas: "art" "text" "lyrics"; } .performance.has-song .performance-art { max-width: 220px; } }
   .result-score { color: var(--accent); font: 600 52px/.95 var(--condensed); }
   .result-score small { font-size: 22px; }
   .score-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 11px 13px 5px; font: 500 14px var(--mono); color: var(--soft); }
