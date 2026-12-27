@@ -12,8 +12,19 @@ export type CatalogResult = {
 	fetched: number;
 	inserted: number;
 	updated: number;
+	/** Local songs still waiting for their catalog details. */
+	pending: number;
 	error?: string;
 };
+
+export type LibraryResult = { songs: Song[]; pending: number };
+
+/** The saved library, without asking any provider for new songs. */
+export async function loadLibrary(): Promise<LibraryResult> {
+	const response = await fetch("/api/library", { cache: "no-store" });
+	if (!response.ok) throw new Error(`Library request failed (${response.status})`);
+	return (await response.json()) as LibraryResult;
+}
 
 export async function loadCatalog(
 	config: CatalogConfig,

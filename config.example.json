@@ -3,6 +3,7 @@
   "model": "SA–01",
   "songsDirectory": "./songs",
   "audioDirectory": "./audio",
+  "locale": "en-US",
   "catalogQueries": ["indie rock", "90s alternative"],
   "replaceCatalogSources": false,
   "catalogCacheMinutes": 60,

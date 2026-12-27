@@ -7,6 +7,9 @@ import { AUDIO_EXTENSIONS, artistFromFileName, titleFromFileName, type Song } fr
 
 const localFiles = new Map<string, string>();
 
+/** Ids of the files found by the latest scan. */
+export const knownLocalIds = (): ReadonlySet<string> => new Set(localFiles.keys());
+
 const stableId = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 24);
 const artworkIndex = (id: string) => Number.parseInt(id.slice(0, 4), 16) % 8;
 

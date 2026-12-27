@@ -67,8 +67,26 @@ export type CatalogStore = {
   upsertSongs(songs: readonly Song[], fetchedAt?: number): { inserted: number; updated: number };
   getCursor(): number;
   setCursor(cursor: number): void;
+  /** Local songs whose details were never looked up, or not found long enough ago to retry. */
+  pendingLocal(retryBefore: number): PendingLocalSong[];
+  /** Stores a catalog match for a local song, or records that none was found (`undefined`). */
+  applyEnrichment(id: string, details: LocalEnrichment | undefined, at?: number): void;
+  /** Removes local songs that are not in `keepIds` (their files are gone). Returns how many. */
+  pruneLocalSongs(keepIds: ReadonlySet<string>): number;
   save(): Promise<void>;
   close(): void;
+};
+
+export type PendingLocalSong = { id: string; title: string; artist: string };
+
+/** Details a catalog match can add to a local song. Existing values are never replaced. */
+export type LocalEnrichment = {
+  artist?: string;
+  album?: string;
+  year?: number;
+  genre?: string;
+  duration?: number;
+  artworkUrl?: string;
 };
 
 export async function openCatalogStore(path: string): Promise<CatalogStore> {
@@ -83,13 +101,15 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     ["file_name", "TEXT"],
     ["file_size", "INTEGER"],
     ["mime_type", "TEXT"],
+    ["metadata_status", "TEXT"],
+    ["enriched_at", "INTEGER"],
   ] as const) {
     if (!columns.has(name)) database.run(`ALTER TABLE songs ADD COLUMN ${name} ${definition}`);
   }
 
   const listSongs = (): Song[] => {
     const statement = database.prepare(`
-      SELECT id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, karaoke, art
+      SELECT id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, metadata_status, karaoke, art
       FROM songs ORDER BY first_seen_at, rowid
     `);
     const songs: Song[] = [];
@@ -111,7 +131,7 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
         mimeType: row.mime_type == null ? undefined : String(row.mime_type),
         karaoke: Boolean(row.karaoke),
         art: Number(row.art),
-        metadataStatus: "enriched",
+        metadataStatus: (row.metadata_status as Song["metadataStatus"] | null) ?? (row.source === "local" ? "local" : "enriched"),
       });
     }
     statement.free();
@@ -125,14 +145,16 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     try {
       const exists = database.prepare("SELECT 1 FROM songs WHERE identity = ?");
       const insert = database.prepare(`
-        INSERT INTO songs (identity, id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, karaoke, art, first_seen_at, last_seen_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO songs (identity, id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, metadata_status, karaoke, art, first_seen_at, last_seen_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       const update = database.prepare(`
-        UPDATE songs SET title = ?, artist = ?, album = COALESCE(?, album), year = COALESCE(?, year),
+        UPDATE songs SET title = ?, artist = CASE WHEN source = 'local' AND enriched_at IS NOT NULL THEN artist ELSE ? END, album = COALESCE(?, album), year = COALESCE(?, year),
           genre = COALESCE(?, genre), duration = CASE WHEN ? > 0 THEN ? ELSE duration END,
           artwork_url = COALESCE(?, artwork_url), source = ?, file_name = COALESCE(?, file_name),
-          file_size = COALESCE(?, file_size), mime_type = COALESCE(?, mime_type), karaoke = ?, last_seen_at = ?
+          file_size = COALESCE(?, file_size), mime_type = COALESCE(?, mime_type),
+          metadata_status = CASE WHEN source = 'local' AND enriched_at IS NOT NULL THEN metadata_status ELSE ? END,
+          karaoke = ?, last_seen_at = ?
         WHERE identity = ?
       `);
       for (const song of songs) {
@@ -144,12 +166,12 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
         if (found) {
           update.run([song.title, artist, song.album ?? null, song.year ?? null, song.genre ?? null,
             song.duration, song.duration, song.artworkUrl ?? null, song.source, song.fileName ?? null,
-            song.fileSize ?? null, song.mimeType ?? null, song.karaoke ? 1 : 0, fetchedAt, identity]);
+            song.fileSize ?? null, song.mimeType ?? null, song.metadataStatus ?? null, song.karaoke ? 1 : 0, fetchedAt, identity]);
           updated++;
         } else {
           insert.run([identity, song.source === "local" ? song.id : durableId(identity), song.title, artist, song.album ?? null, song.year ?? null,
             song.genre ?? null, song.duration, song.artworkUrl ?? null, song.source, song.fileName ?? null,
-            song.fileSize ?? null, song.mimeType ?? null, song.karaoke ? 1 : 0,
+            song.fileSize ?? null, song.mimeType ?? null, song.metadataStatus ?? null, song.karaoke ? 1 : 0,
             stableHash(identity) % 8, fetchedAt, fetchedAt]);
           inserted++;
         }
@@ -165,9 +187,71 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     return { inserted, updated };
   };
 
+  const pendingLocal = (retryBefore: number): PendingLocalSong[] => {
+    const statement = database.prepare(`
+      SELECT id, title, artist FROM songs
+      WHERE source = 'local' AND (enriched_at IS NULL OR (metadata_status = 'unavailable' AND enriched_at < ?))
+      ORDER BY first_seen_at, rowid
+    `);
+    statement.bind([retryBefore]);
+    const rows: PendingLocalSong[] = [];
+    while (statement.step()) {
+      const row = statement.getAsObject() as Record<string, string>;
+      rows.push({ id: String(row.id), title: String(row.title), artist: String(row.artist) });
+    }
+    statement.free();
+    return rows;
+  };
+
+  const applyEnrichment = (id: string, details: LocalEnrichment | undefined, at = Date.now()) => {
+    database.run(`
+      UPDATE songs SET
+        artist = CASE WHEN ? IS NOT NULL AND lower(artist) IN ('local file', 'unknown artist') THEN ? ELSE artist END,
+        album = COALESCE(album, ?),
+        year = COALESCE(year, ?),
+        genre = COALESCE(genre, ?),
+        duration = CASE WHEN duration > 0 THEN duration ELSE COALESCE(?, 0) END,
+        artwork_url = COALESCE(artwork_url, ?),
+        metadata_status = ?,
+        enriched_at = ?
+      WHERE id = ? AND source = 'local'
+    `, [
+      details?.artist ?? null, details?.artist ?? null, details?.album ?? null, details?.year ?? null,
+      details?.genre ?? null, details?.duration ?? null, details?.artworkUrl ?? null,
+      details ? "enriched" : "unavailable", at, id,
+    ]);
+  };
+
+  const pruneLocalSongs = (keepIds: ReadonlySet<string>) => {
+    const stale = listSongs().filter(song => song.source === "local" && !keepIds.has(song.id));
+    if (!stale.length) return 0;
+    database.run("BEGIN");
+    try {
+      for (const song of stale) database.run("DELETE FROM songs WHERE id = ? AND source = 'local'", [song.id]);
+      database.run("COMMIT");
+    } catch (error) {
+      database.run("ROLLBACK");
+      throw error;
+    }
+    return stale.length;
+  };
+
+  // The enrichment worker and a catalog refresh can both save; writing the same
+  // temporary file concurrently would make one rename fail, so saves queue up.
+  let saving: Promise<void> = Promise.resolve();
+  const writeDatabase = async () => {
+    await mkdir(dirname(path), { recursive: true });
+    const temporary = `${path}.tmp`;
+    await writeFile(temporary, database.export());
+    await rename(temporary, path);
+  };
+
   return {
     listSongs,
     upsertSongs,
+    pendingLocal,
+    applyEnrichment,
+    pruneLocalSongs,
     getCursor() {
       const result = database.exec("SELECT value FROM state WHERE key = 'discovery_cursor'");
       return Number(result[0]?.values[0]?.[0] ?? 0) || 0;
@@ -175,11 +259,10 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     setCursor(cursor) {
       database.run("INSERT OR REPLACE INTO state (key, value) VALUES ('discovery_cursor', ?)", [String(cursor)]);
     },
-    async save() {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.tmp`;
-      await writeFile(temporary, database.export());
-      await rename(temporary, path);
+    save() {
+      const next = saving.then(writeDatabase);
+      saving = next.catch(() => undefined);
+      return next;
     },
     close() { database.close(); },
   };

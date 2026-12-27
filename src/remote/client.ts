@@ -1,5 +1,6 @@
 import { art } from '../jukebox/sleeve'
 import type { RemoteCommand, RemoteEvent, RemoteState, SongLite } from './protocol'
+import { createTranslator } from '../i18n'
 
 // The phone-side remote. All server data is rendered through DOM APIs
 // (textContent / attributes), never HTML strings, because song titles come from
@@ -74,6 +75,8 @@ const randomId = () => {
 export function start() {
   const app = document.getElementById('app')!
   const params = new URLSearchParams(location.search)
+  let { locale, t } = createTranslator(params.get('lang'))
+  document.documentElement.lang = locale
   const token = params.get('t') ?? persistentStorage.get('sidea.token') ?? ''
   if (params.get('t')) persistentStorage.set('sidea.token', token)
   const clientId = persistentStorage.get('sidea.cid') ?? randomId()
@@ -108,7 +111,7 @@ export function start() {
   }
 
   if (!token) {
-    gate('Scan the code on the jukebox', 'Open the Remote Control screen on the jukebox (press 4) and point your phone camera at the QR code.')
+    gate(t('remoteClient.scanTitle'), t('remoteClient.scanBody'))
     return
   }
 
@@ -119,27 +122,27 @@ export function start() {
   const statusLamp = h('i', { class: 'lamp', 'aria-hidden': 'true' })
   const statusText = h('span')
   const modeChip = h('span', { class: 'chip' })
-  const nowPanel = h('section', { id: 'panel-playing', class: 'panel', role: 'tabpanel', 'aria-label': 'Now playing' })
-  const songsPanel = h('section', { id: 'panel-songs', class: 'panel', role: 'tabpanel', 'aria-label': 'Songs' })
-  const queuePanel = h('section', { id: 'panel-queue', class: 'panel', role: 'tabpanel', 'aria-label': 'Queue' })
+  const nowPanel = h('section', { id: 'panel-playing', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.nowPlaying') })
+  const songsPanel = h('section', { id: 'panel-songs', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.songs') })
+  const queuePanel = h('section', { id: 'panel-queue', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.queue') })
   const toastBox = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' })
   const tabButtons = new Map<Tab, HTMLButtonElement>()
   const queueBadge = h('b', { class: 'badge' })
 
-  const tabNav = h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Remote sections' })
+  const tabNav = h('nav', { class: 'tabs', role: 'tablist', 'aria-label': t('remoteClient.sections') })
   const addTab = (name: Tab, label: string, icon: string) => {
     const button = h('button', { type: 'button', role: 'tab', 'aria-controls': `panel-${name}`, onclick: () => setTab(name) },
       h('span', { class: 'tab-icon', html: icon }), h('span', {}, label), name === 'queue' ? queueBadge : null)
     tabButtons.set(name, button)
     tabNav.append(button)
   }
-  addTab('playing', 'Playing', icons.playing)
-  addTab('songs', 'Songs', icons.songs)
-  addTab('queue', 'Queue', icons.queue)
+  addTab('playing', t('remoteClient.playingTab'), icons.playing)
+  addTab('songs', t('remoteClient.songsTab'), icons.songs)
+  addTab('queue', t('remoteClient.queueTab'), icons.queue)
 
   app.replaceChildren(
     h('header', { class: 'top' },
-      h('div', { class: 'brand' }, h('strong', {}, 'THE SIDE A'), h('small', {}, 'REMOTE')),
+      h('div', { class: 'brand' }, h('strong', {}, 'THE SIDE A'), h('small', {}, t('remoteClient.remote'))),
       h('div', { class: 'top-end' }, modeChip, h('span', { class: 'status' }, statusLamp, statusText))),
     h('main', {}, nowPanel, songsPanel, queuePanel),
     tabNav,
@@ -175,12 +178,12 @@ export function start() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cid: clientId, command }),
       })
-      if (response.status === 401) return gate('This code has expired', 'Scan the QR code on the jukebox again to reconnect.')
-      if (response.status === 503) return toast('The jukebox is offline')
-      if (!response.ok) return toast('That did not work. Try again.')
+      if (response.status === 401) return gate(t('remoteClient.expired'), t('remoteClient.rescan'))
+      if (response.status === 503) return toast(t('remoteClient.offline'))
+      if (!response.ok) return toast(t('remoteClient.failed'))
       if (confirmation) toast(confirmation)
     } catch {
-      toast('Can’t reach the jukebox')
+      toast(t('remoteClient.unreachable'))
     }
   }
 
@@ -213,29 +216,29 @@ export function start() {
 
     const loading = now?.state === 'loading'
     const playing = now?.state === 'playing'
-    const label = !now ? 'Ready' : loading ? 'Loading…' : playing ? 'Playing' : now.state === 'paused' ? 'Paused' : 'Stopped'
+    const label = !now ? t('remoteClient.ready') : loading ? t('remoteClient.loading') : playing ? t('remoteClient.playing') : now.state === 'paused' ? t('remoteClient.paused') : t('remoteClient.stopped')
 
     const card = h('div', { class: `np ${now ? '' : 'is-idle'}` },
       now ? sleeve(now.song, 'np-art') : h('span', { class: 'sleeve-frame np-art is-empty', html: art({ art: 1 }) }),
       h('div', { class: 'np-text' },
         h('span', { class: `np-state ${playing ? 'is-live' : ''}` }, loading ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : h('i', { 'aria-hidden': 'true' }), label),
-        h('h1', {}, now?.song.title ?? (karaoke ? 'Nobody’s singing' : 'Nothing playing')),
-        h('p', {}, now ? [now.song.artist, now.song.album].filter(Boolean).join(' · ') : 'Add a song and press play.')))
+        h('h1', {}, now?.song.title ?? (karaoke ? t('remoteClient.nobodySinging') : t('remoteClient.nothingPlaying'))),
+        h('p', {}, now ? [now.song.artist, now.song.album].filter(Boolean).join(' · ') : t('remoteClient.addAndPlay'))))
 
     const progress = h('div', { class: `np-progress ${loading ? 'is-loading' : ''}` },
       h('div', { class: 'bar', 'aria-hidden': 'true' }, barFill),
       h('div', { class: 'times' }, elapsedLabel, durationLabel))
 
     const transport = h('div', { class: 'transport' },
-      iconButton('Previous song', icons.previous, () => void send({ type: 'previous' }), 'is-side'),
+      iconButton(t('remoteClient.previous'), icons.previous, () => void send({ type: 'previous' }), 'is-side'),
       h('button', {
-        type: 'button', class: 'play-button', 'aria-label': playing ? 'Pause' : 'Play',
+        type: 'button', class: 'play-button', 'aria-label': playing ? t('remoteClient.pause') : t('remoteClient.play'),
         onclick: () => void send({ type: 'toggle' }), html: loading ? '<span class="spinner is-large"></span>' : playing ? icons.pause : icons.play,
       }),
-      iconButton('Next song', icons.next, () => void send({ type: 'next' }), 'is-side'))
+      iconButton(t('remoteClient.next'), icons.next, () => void send({ type: 'next' }), 'is-side'))
 
     const children: Child[] = [card, progress, transport]
-    if (!hostOnline) children.unshift(h('p', { class: 'notice' }, 'The jukebox is offline. Reconnecting…'))
+    if (!hostOnline) children.unshift(h('p', { class: 'notice' }, t('remoteClient.reconnecting')))
     if (karaoke && now) children.push(judgePanel())
     else if (karaoke && state?.result) children.push(resultPanel(state.result))
     nowPanel.replaceChildren(...nodes(children))
@@ -247,23 +250,23 @@ export function start() {
     const pads = Array.from({ length: 10 }, (_, index) => {
       const points = index + 1
       return h('button', {
-        type: 'button', class: `pad ${myVote === points ? 'is-picked' : ''}`, 'aria-pressed': String(myVote === points), 'aria-label': `${points} out of 10`,
+        type: 'button', class: `pad ${myVote === points ? 'is-picked' : ''}`, 'aria-pressed': String(myVote === points), 'aria-label': t('remoteClient.pointsOutOf', { points }),
         onclick: () => {
           myVote = points
           votePlayId = state?.now?.playId ?? -1
           nowSignature = ''
           renderNow()
-          void send({ type: 'judge', points }, `You gave ${points} / 10`)
+          void send({ type: 'judge', points }, t('remoteClient.yourVote', { points }))
         },
       }, String(points))
     })
     const summary = judging?.votes
-      ? `${judging.votes} judge${judging.votes === 1 ? '' : 's'} · average ${judging.average.toFixed(1)}`
-      : 'No scores yet — be the first judge'
-    return h('section', { class: 'judge', 'aria-label': 'Judge the singer' },
-      h('div', { class: 'section-head' }, h('h2', {}, 'Judge the singer'), h('small', {}, summary)),
+      ? t('remoteClient.judgeSummary', { count: judging.votes, judges: t(judging.votes === 1 ? 'player.judge' : 'player.judges'), average: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(judging.average) })
+      : t('remoteClient.noScores')
+    return h('section', { class: 'judge', 'aria-label': t('remoteClient.judgeSinger') },
+      h('div', { class: 'section-head' }, h('h2', {}, t('remoteClient.judgeSinger')), h('small', {}, summary)),
       h('div', { class: 'pads' }, ...pads),
-      h('p', { class: 'hint' }, myVote ? 'You can change your score until the song ends.' : 'Tap a number, 1 (rough) to 10 (a star).'),
+      h('p', { class: 'hint' }, myVote ? t('remoteClient.changeScore') : t('remoteClient.tapScore')),
       h('button', {
         type: 'button', class: `reveal ${confirmReveal ? 'is-confirming' : ''}`,
         onclick: () => {
@@ -275,14 +278,14 @@ export function start() {
             return
           }
           confirmReveal = false
-          void send({ type: 'reveal' }, 'Revealing the score…')
+          void send({ type: 'reveal' }, t('remoteClient.revealing'))
         },
-      }, confirmReveal ? 'Tap again to end the song and show the score' : 'End song & reveal score'))
+      }, confirmReveal ? t('remoteClient.confirmReveal') : t('remoteClient.endReveal')))
   }
 
   function resultPanel(result: NonNullable<RemoteState['result']>) {
-    return h('section', { class: 'judge result', 'aria-label': 'Last performance' },
-      h('div', { class: 'section-head' }, h('h2', {}, 'Last performance'), h('small', {}, result.judges ? `${result.judges} judge${result.judges === 1 ? '' : 's'}` : 'Demo score')),
+    return h('section', { class: 'judge result', 'aria-label': t('remoteClient.lastPerformance') },
+      h('div', { class: 'section-head' }, h('h2', {}, t('remoteClient.lastPerformance')), h('small', {}, result.judges ? `${result.judges} ${t(result.judges === 1 ? 'player.judge' : 'player.judges')}` : t('remoteClient.demoScore'))),
       h('p', { class: 'result-score' }, String(result.points), h('small', {}, ' / 100')),
       h('p', { class: 'hint' }, result.title))
   }
@@ -323,12 +326,12 @@ export function start() {
       song.duration ? h('time', {}, clock(song.duration)) : null)
 
     const end = fromQueue
-      ? iconButton(`Remove ${song.title} from the queue`, icons.close, () => void send({ type: 'remove', index: options.index!, id: song.id }, 'Removed from queue'), 'is-remove')
-      : iconButton(`Add ${song.title} to the queue`, queued ? '<span class="check">✓</span>' : icons.plus, () => {
+      ? iconButton(t('remoteClient.removeSong', { title: song.title }), icons.close, () => void send({ type: 'remove', index: options.index!, id: song.id }, t('remoteClient.removed')), 'is-remove')
+      : iconButton(t('remoteClient.addSong', { title: song.title }), queued ? '<span class="check">✓</span>' : icons.plus, () => {
         justQueued.add(song.id)
         setTimeout(() => { justQueued.delete(song.id); renderAllLists() }, 1800)
         renderAllLists()
-        void send({ type: 'enqueue', song }, `Added “${song.title}”`)
+        void send({ type: 'enqueue', song }, t('remoteClient.added', { title: song.title }))
       }, `is-add ${queued ? 'is-done' : ''}`)
 
     const tray = open ? h('div', { class: 'tray' },
@@ -336,12 +339,12 @@ export function start() {
         type: 'button', onclick: () => {
           expanded = undefined
           if (fromQueue) void send({ type: 'remove', index: options.index!, id: song.id })
-          void send({ type: 'playNow', song }, 'Starting now')
+          void send({ type: 'playNow', song }, t('remoteClient.startingNow'))
           renderAllLists()
         },
-      }, 'Play now'),
-      fromQueue ? null : h('button', { type: 'button', onclick: () => { expanded = undefined; void send({ type: 'playNext', song }, 'Playing next'); renderAllLists() } }, 'Play next'),
-      fromQueue ? null : h('button', { type: 'button', onclick: () => { expanded = undefined; void send({ type: 'enqueue', song }, `Added “${song.title}”`); renderAllLists() } }, 'Add to queue')) : null
+      }, t('remoteClient.playNow')),
+      fromQueue ? null : h('button', { type: 'button', onclick: () => { expanded = undefined; void send({ type: 'playNext', song }, t('remoteClient.playingNext')); renderAllLists() } }, t('remoteClient.playNext')),
+      fromQueue ? null : h('button', { type: 'button', onclick: () => { expanded = undefined; void send({ type: 'enqueue', song }, t('remoteClient.added', { title: song.title })); renderAllLists() } }, t('remoteClient.addQueue'))) : null
 
     return h('li', { class: `row ${open ? 'is-open' : ''}` }, h('div', { class: 'row-line' }, body, end), tray)
   }
@@ -353,10 +356,10 @@ export function start() {
   }
 
   const searchInput = h('input', {
-    type: 'search', name: 'q', placeholder: 'Search songs or artists', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
-    spellcheck: 'false', enterkeyhint: 'search', inputmode: 'search', 'aria-label': 'Search songs or artists',
+    type: 'search', name: 'q', placeholder: t('remoteClient.searchPlaceholder'), autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
+    spellcheck: 'false', enterkeyhint: 'search', inputmode: 'search', 'aria-label': t('remoteClient.searchPlaceholder'),
   })
-  const clearButton = iconButton('Clear search', icons.close, () => { searchInput.value = ''; onQuery(''); searchInput.focus() }, 'is-clear')
+  const clearButton = iconButton(t('remoteClient.clearSearch'), icons.close, () => { searchInput.value = ''; onQuery(''); searchInput.focus() }, 'is-clear')
   clearButton.hidden = true
   const resultsBox = h('div', { class: 'results' })
   const searchForm = h('form', { class: 'search', role: 'search', onsubmit: (event: Event) => { event.preventDefault(); searchInput.blur(); runOnlineSearch(true) } },
@@ -391,7 +394,7 @@ export function start() {
     if (immediate) renderSongs()
     try {
       const response = await fetch(api('search', { q: term }), { signal: controller.signal })
-      if (response.status === 401) return gate('This code has expired', 'Scan the QR code on the jukebox again to reconnect.')
+      if (response.status === 401) return gate(t('remoteClient.expired'), t('remoteClient.rescan'))
       if (!response.ok) throw new Error(String(response.status))
       const data = (await response.json()) as { songs: SongLite[] }
       online = data.songs
@@ -424,19 +427,19 @@ export function start() {
     const children: Child[] = []
 
     if (!terms.length && !library.length) {
-      children.push(h('div', { class: 'empty' }, h('strong', {}, 'The library is empty'), h('p', {}, 'Type a song or artist above to search the online catalog.')))
+      children.push(h('div', { class: 'empty' }, h('strong', {}, t('remoteClient.libraryEmpty')), h('p', {}, t('remoteClient.libraryEmptyBody'))))
     } else {
-      children.push(group(terms.length ? 'In the library' : 'Library', local.length,
-        local.length ? h('ul', { class: 'list' }, ...local.slice(0, 80).map(song => songRow(song, { actions: 'add' }))) : h('p', { class: 'muted' }, 'Nothing in the library matches.')))
+      children.push(group(terms.length ? t('remoteClient.inLibrary') : t('remoteClient.library'), local.length,
+        local.length ? h('ul', { class: 'list' }, ...local.slice(0, 80).map(song => songRow(song, { actions: 'add' }))) : h('p', { class: 'muted' }, t('remoteClient.noLibraryMatches'))))
     }
     if (terms.length && query.trim().length >= 2) {
-      children.push(group('Online catalog', online ? onlineOnly.length : undefined,
-        onlineLoading ? h('p', { class: 'muted' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ' Searching…')
-          : onlineFailed ? h('p', { class: 'muted' }, 'The catalog could not be reached. Press search to retry.')
+      children.push(group(t('remoteClient.onlineCatalog'), online ? onlineOnly.length : undefined,
+        onlineLoading ? h('p', { class: 'muted' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ` ${t('remoteClient.searching')}`)
+          : onlineFailed ? h('p', { class: 'muted' }, t('remoteClient.catalogFailed'))
             : onlineOnly.length ? h('ul', { class: 'list' }, ...onlineOnly.map(song => songRow(song, { actions: 'add' })))
-              : h('p', { class: 'muted' }, online ? 'No other songs found.' : '')))
+              : h('p', { class: 'muted' }, online ? t('remoteClient.noOtherSongs') : '')))
     } else if (terms.length) {
-      children.push(h('p', { class: 'muted' }, 'Keep typing to search the online catalog.'))
+      children.push(h('p', { class: 'muted' }, t('remoteClient.keepTyping')))
     }
     resultsBox.replaceChildren(...nodes(children))
   }
@@ -448,12 +451,12 @@ export function start() {
     queueBadge.textContent = String(queue.length)
     queueBadge.hidden = !queue.length
     queuePanel.replaceChildren(...nodes([
-      group('Up next', queue.length,
+      group(t('remoteClient.upNext'), queue.length,
         queue.length
           ? h('ul', { class: 'list' }, ...queue.map((song, index) => songRow(song, { actions: 'queue', position: index + 1, index })))
-          : h('div', { class: 'empty' }, h('strong', {}, 'The queue is empty'), h('p', {}, 'Find a song in the Songs tab and tap + to line it up.'),
-            h('button', { type: 'button', class: 'cta', onclick: () => setTab('songs') }, 'Find songs'))),
-      history.length ? group('Played', history.length, h('ul', { class: 'list' }, ...history.slice(0, 12).map(song => songRow(song, { actions: 'history' })))) : null]))
+          : h('div', { class: 'empty' }, h('strong', {}, t('remoteClient.queueEmpty')), h('p', {}, t('remoteClient.queueEmptyBody')),
+            h('button', { type: 'button', class: 'cta', onclick: () => setTab('songs') }, t('remoteClient.findSongs')))),
+      history.length ? group(t('remoteClient.played'), history.length, h('ul', { class: 'list' }, ...history.slice(0, 12).map(song => songRow(song, { actions: 'history' })))) : null]))
   }
 
   const renderAllLists = () => {
@@ -463,16 +466,20 @@ export function start() {
 
   // ---------- status -------------------------------------------------------
   function renderStatus() {
-    const label = connection === 'connecting' ? 'Connecting' : connection === 'reconnecting' ? 'Reconnecting' : hostOnline ? 'Connected' : 'Jukebox offline'
+    const label = connection === 'connecting' ? t('remoteClient.connecting') : connection === 'reconnecting' ? t('remoteClient.reconnectingStatus') : hostOnline ? t('remoteClient.connected') : t('remoteClient.offlineStatus')
     statusText.textContent = label
     statusLamp.className = `lamp ${connection === 'online' && hostOnline ? 'is-on' : ''}`
     document.documentElement.dataset.mode = state?.mode ?? 'jukebox'
-    modeChip.textContent = state ? (state.mode === 'karaoke' ? 'KARAOKE' : 'JUKEBOX') : ''
+    modeChip.textContent = state ? t(state.mode === 'karaoke' ? 'remoteClient.karaoke' : 'remoteClient.jukebox') : ''
     modeChip.hidden = !state
   }
 
   // ---------- connection ---------------------------------------------------
   function applyState(next: RemoteState) {
+    if (next.locale !== locale) {
+      ;({ locale, t } = createTranslator(next.locale))
+      document.documentElement.lang = locale
+    }
     state = next
     stateReceivedAt = Date.now()
     if (next.now && next.now.playId !== votePlayId) {
@@ -504,7 +511,7 @@ export function start() {
       library = parse<Extract<RemoteEvent, { type: 'library' }>>(event).songs
       renderSongs()
     })
-    stream.addEventListener('revoked', () => gate('This code has expired', 'The jukebox created a new pairing code. Scan the QR code again to reconnect.'))
+    stream.addEventListener('revoked', () => gate(t('remoteClient.expired'), t('remoteClient.revokedBody')))
     stream.addEventListener('error', async () => {
       if (source !== stream) return
       connection = 'reconnecting'
@@ -513,7 +520,7 @@ export function start() {
       // The browser gave up: find out whether the code is still valid.
       try {
         const response = await fetch(api('ping'))
-        if (response.status === 401) return gate('This code has expired', 'Scan the QR code on the jukebox again to reconnect.')
+        if (response.status === 401) return gate(t('remoteClient.expired'), t('remoteClient.rescan'))
       } catch { /* still offline */ }
       setTimeout(() => { if (source === stream) connect() }, 3000)
     })

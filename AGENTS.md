@@ -14,6 +14,12 @@ Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the
 - `src/music/catalog.ts` is the browser client for the catalog route.
 - `electron/` contains the Capacitor Electron desktop project.
 
+## Internationalization
+
+The UI supports `en-US` (default), `pt-BR`, and `es-ES` (`es-SP` is accepted as an alias). The locale is set by `locale` in `config.json` and normalized in `src/i18n.ts`.
+
+**Every user-facing string must go through `t()` from `src/i18n.ts`, and every new key must be translated in all three locales in the same change.** This covers the cabinet (`src/jukebox/`), the phone remote (`src/remote/client.ts`, `src/pages/remote.astro`), announcements, `aria-label`s, and empty/error states. `src/i18n.test.ts` fails if `pt-BR` or `es-ES` lacks a key or changes its `{placeholders}`. Do not translate song data, provider names, the app name, or keyboard symbols.
+
 ## Styling
 
 Global styles are in `src/index.css`; Tailwind CSS v4 is enabled through the Vite plugin.

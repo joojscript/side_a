@@ -3,11 +3,12 @@ import type { Song } from '../music/domain'
 import { BrowserAudioPlayer, BrowserDirectorySource, BrowserMetadataReader, ItunesMetadataEnricher } from '../music/adapters'
 import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
-import { loadCatalog } from '../music/catalog'
+import { loadCatalog, loadLibrary } from '../music/catalog'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
 import { groupedLibrarySongs, groupingLabel, libraryGroupings, sortLibrarySongs, type LibraryGrouping } from './grouping'
+import { createTranslator } from '../i18n'
 
 type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores'
 type Score = { song: Song; points: number; date: Date; judges?: number }
@@ -17,10 +18,13 @@ const exampleDate = (daysAgo: number) => {
   date.setDate(date.getDate() - daysAgo)
   return date
 }
-const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function connect(config: SideAConfig = defaultConfig) {
+  const { locale, t } = createTranslator(config.locale)
+  document.documentElement.lang = locale
   const get = (id: string) => document.getElementById(id)!
+  const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+  const decimalFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const scores: Score[] = []
   const queues: [Song[], Song[]] = [[], []]
   const librarySongs: Song[] = []
@@ -46,7 +50,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   let networkIndex = 0
   let remoteMarkup = ''
   const queue = () => queues[karaoke ? 1 : 0]
-  const library = () => sortLibrarySongs(karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs, grouping)
+  const library = () => sortLibrarySongs(karaoke && config.karaokeEnabled ? librarySongs.filter(song => song.karaoke) : librarySongs, grouping, locale, t)
   const selectedSong = () => library()[libraryIndex] ?? library()[0]
   const ranking = () => scores
     .filter(item => scope === 'global' || item.song === selectedSong())
@@ -72,7 +76,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   let loadingTrack: Song | undefined
   let buffering = false
   const isLoading = () => Boolean(loadingTrack) || buffering
-  const playerState = () => isLoading() ? 'LOADING' : playback?.state.toUpperCase() ?? 'IDLE'
+  const playerState = () => isLoading() ? t('player.loading') : playback ? t(`player.${playback.state}`) : t('player.idle')
 
   const preloadedSongs = new Map<string, Promise<boolean>>()
 
@@ -150,7 +154,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const duration = song?.duration ?? 0
     const progress = duration ? elapsed / duration * 100 : 0
     get('player').innerHTML = `
-      <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${esc(song.artworkUrl)}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${esc(song?.title ?? 'Ready to play')}</strong><small>${esc(song?.artist ?? 'Select a record')}${song?.album ? ` · ${esc(song.album)}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
+      <div class="player-song"><div class="disc" aria-hidden="true"><i></i>${song?.artworkUrl ? `<img class="artwork-image" src="${esc(song.artworkUrl)}" alt="" onload="this.classList.add('is-loaded')" />` : ''}</div><div><strong>${esc(song?.title ?? t('player.ready'))}</strong><small>${esc(song?.artist ?? t('player.select'))}${song?.album ? ` · ${esc(song.album)}` : ''}${song?.year ? ` · ${song.year}` : ''}</small></div></div>
       <div class="meter ${isLoading() ? 'is-loading' : ''}" aria-hidden="true"><i style="width:${progress}%"></i></div>
       <div class="player-meta"><span><span class="player-elapsed">${clock(elapsed)}</span> / <span class="player-duration">${clock(duration)}</span></span><span class="player-state">${isLoading() ? '<span class="loading-spinner is-small" aria-hidden="true"></span>' : '<i></i>'} ${playerState()}</span></div>`
     remote?.pushState()
@@ -198,53 +202,53 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (view === 'library' || view === 'queue') {
       const isQueue = view === 'queue'
       const tracks = isQueue ? queue() : list
-      heading = isQueue ? 'Play queue' : (karaoke ? 'Pick a karaoke song' : 'Select a record')
-      kicker = isQueue ? '02 / PLAY QUEUE' : (karaoke ? '01 / KARAOKE LIBRARY' : '01 / MUSIC LIBRARY')
-      count = `${String(tracks.length).padStart(2, '0')} TRACKS`
+      heading = isQueue ? t('queue.title') : (karaoke ? t('library.karaokeTitle') : t('library.title'))
+      kicker = isQueue ? t('queue.kicker') : (karaoke ? t('library.karaokeKicker') : t('library.kicker'))
+      count = t('library.tracks', { count: String(tracks.length).padStart(2, '0') })
       const emptyMessage = isQueue
-        ? `<div class="empty-screen">${icon('queue')}<strong>Nothing in the queue</strong><span>Go to the library and press Enter on a song.</span></div>`
-        : `<div class="empty-screen">${icon('record')}<strong>No songs in the library</strong><span>Use Fetch Sources or import local music.</span></div>`
-      body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>Loading song library…</strong><span>Fetching records from the configured catalog sources.</span></div>` : tracks.length ? `
+        ? `<div class="empty-screen">${icon('queue')}<strong>${t('queue.emptyTitle')}</strong><span>${t('queue.emptyBody')}</span></div>`
+        : `<div class="empty-screen">${icon('record')}<strong>${t('library.emptyTitle')}</strong><span>${t('library.emptyBody')}</span></div>`
+      body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.loadingTitle')}</strong><span>${t('library.loadingBody')}</span></div>` : tracks.length ? `
         <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
-        ${(isQueue ? tracks.map(song => ({ song, heading: undefined })) : groupedLibrarySongs(tracks, grouping)).map(({ song, heading }, i) => songRow(song, i, i === index,
+        ${(isQueue ? tracks.map(song => ({ song, heading: undefined })) : groupedLibrarySongs(tracks, grouping, locale, t)).map(({ song, heading }, i) => songRow(song, i, i === index,
           isQueue ? 0 : queue().filter(item => item === song).length,
           karaoke && !isQueue ? scores.filter(item => item.song === song).sort((a, b) => b.points - a.points)[0]?.points : undefined,
-          heading)).join('')}
+          heading, t)).join('')}
         </ul>` : emptyMessage
     } else if (view === 'remote') {
-      heading = 'Remote control'
-      kicker = '04 / REMOTE CONTROL'
-      count = remotes ? `${remotes} CONNECTED` : 'WAITING'
+      heading = t('remote.title')
+      kicker = t('remote.kicker')
+      count = remotes ? t('remote.connectedCount', { count: remotes }) : t('remote.waiting')
       // The QR code never changes while this screen is open, so skip identical
       // markup instead of rebuilding it on every unrelated redraw.
-      const markup = remotePanel({ pairing, selected: networkIndex, remotes })
+      const markup = remotePanel({ pairing, selected: networkIndex, remotes }, t)
       if (markup !== remoteMarkup) body.innerHTML = markup
       remoteMarkup = markup
     } else if (view === 'scores') {
       const rows = ranking()
-      heading = 'Karaoke scoreboard'
-      kicker = '05 / HIGH SCORES'
-      count = `${String(rows.length).padStart(2, '0')} SCORES`
+      heading = t('scores.title')
+      kicker = t('scores.kicker')
+      count = t('scores.count', { count: String(rows.length).padStart(2, '0') })
       body.innerHTML = `
-        <div class="score-scope"><span class="${scope === 'global' ? 'active-scope' : ''}">ALL SONGS</span><span class="${scope === 'song' ? 'active-scope' : ''}">THIS SONG</span>${scope === 'song' ? `<strong>${esc(selectedSong().title)}</strong>` : ''}</div>
-        <p class="score-note">Demo scores · this session only</p>
+        <div class="score-scope"><span class="${scope === 'global' ? 'active-scope' : ''}">${t('scores.all')}</span><span class="${scope === 'song' ? 'active-scope' : ''}">${t('scores.this')}</span>${scope === 'song' ? `<strong>${esc(selectedSong().title)}</strong>` : ''}</div>
+        <p class="score-note">${t('scores.note')}</p>
         ${rows.length ? `<ul class="score-list" tabindex="0" role="listbox" aria-label="Ranked scores" aria-activedescendant="score-${index}">${rows.map(({ song, points, date, judges }, i) => `
           <li role="option" id="score-${i}" aria-selected="${i === index}" class="score-row ${i === index ? 'is-selected' : ''}">
-          <span class="accent">${number(i)}</span><span><strong>${esc(song.title)}</strong><small>${dateFormat.format(date)}${judges ? ` · ${judges} judge${judges === 1 ? '' : 's'}` : ''}</small></span><strong>${points} <small>PTS</small></strong></li>`).join('')}</ul>` : '<div class="empty-screen"><strong>No scores for this song</strong><span>Finish a demo performance to post a result.</span></div>'}`
+          <span class="accent">${number(i)}</span><span><strong>${esc(song.title)}</strong><small>${dateFormat.format(date)}${judges ? ` · ${judges} judge${judges === 1 ? '' : 's'}` : ''}</small></span><strong>${points} <small>${t('scores.points')}</small></strong></li>`).join('')}</ul>` : `<div class="empty-screen"><strong>${t('scores.emptyTitle')}</strong><span>${t('scores.emptyBody')}</span></div>`}`
     } else {
       const track = playback?.track
-      heading = result ? 'Performance result' : 'Now playing'
-      kicker = result ? '03 / KARAOKE RESULT' : '03 / PLAYER'
-      count = result ? 'SCORE' : playerState()
+      heading = result ? t('result.title') : t('player.nowPlaying')
+      kicker = result ? t('player.resultKicker') : t('player.kicker')
+      count = result ? t('result.score') : playerState()
       body.innerHTML = result ? `
         <div class="performance"><div class="performance-art">${icon('score')}</div><strong class="result-score">${result.points}<small> / 100</small></strong>
-        <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${result.judges ? `Judged by ${result.judges} ${result.judges === 1 ? 'phone' : 'phones'}` : 'Demo result'}</p><p>Saved to the scoreboard for this session.</p></div>` :
+        <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${result.judges ? t('result.judgedBy', { count: result.judges, phones: t(result.judges === 1 ? 'result.phone' : 'result.phones') }) : t('result.demo')}</p><p>${t('result.saved')}</p></div>` :
         `<div class="performance"><div class="performance-art">${track ? art(track) : icon(karaoke ? 'mic' : 'record')}</div>
-        <h3>${esc(track?.title ?? 'Ready when you are')}</h3><p>${track ? `${esc(track.artist)}${track.year ? ` · ${track.year}` : ''}` : 'Select a song or start the queue.'}</p>
+        <h3>${esc(track?.title ?? t('player.readyWhen'))}</h3><p>${track ? `${esc(track.artist)}${track.year ? ` · ${track.year}` : ''}` : t('player.selectOrQueue')}</p>
         <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note" id="judge-note">${judgeNote()}</p></div>`
     }
 
-    get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? 'KARAOKE MODE' : 'JUKEBOX MODE'}`
+    get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? t('mode.karaoke') : t('mode.jukebox')}`
     get('mode').closest('.machine')!.classList.toggle('karaoke', karaoke)
     get('view-title').textContent = heading
     get('view-kicker').textContent = kicker
@@ -252,12 +256,12 @@ export function connect(config: SideAConfig = defaultConfig) {
     const utilityButtonsHidden = view === 'remote' || view === 'playing' || view === 'scores'
     get('import-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('fetch-songs').toggleAttribute('hidden', utilityButtonsHidden)
-    get('menu-list').innerHTML = menu(karaoke, view)
-    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping))
+    get('menu-list').innerHTML = menu(karaoke, view, t)
+    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping, t), t)
     get('queue-count').textContent = String(queue().length).padStart(2, '0')
     get('queue-preview').innerHTML = queue().length
       ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
-      : `<div class="queue-empty"><strong>Queue is empty</strong><small>Press Enter to add a ${karaoke ? 'song' : 'record'}.</small></div>`
+      : `<div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t(karaoke ? 'queue.item.song' : 'queue.item.record') })}</small></div>`
     drawPlayer()
     remote?.pushLibrary()
     if (focus || hadFocus) {
@@ -281,20 +285,20 @@ export function connect(config: SideAConfig = defaultConfig) {
     result = undefined
     if (playback) {
       if (playback.state === 'playing') { audio.pause(); playback.state = 'paused' }
-      else { try { await audio.play(); playback.state = 'playing' } catch { announce('Unable to play this audio source.') } }
+      else { try { await audio.play(); playback.state = 'playing' } catch { announce(t('status.unablePlay')) } }
     } else {
       const queuedTrack = queue()[0]
       const track = queuedTrack ?? selectedSong()
       if (!track) return
-      announce(`Loading ${track.title}…`, 'Starting playback')
+      announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
       if (!track.audioUrl || ((track.source === 'remote' || track.source === 'demo') && !playableSongs.has(track.id))) {
-        announce(`Preparing audio for ${track.title}… Press Space again when it is ready.`, 'Preparing audio')
+        announce(t('status.preparing', { title: track.title }), t('status.preparingShort'))
         if (!playableSongs.has(track.id)) {
           void resolveAudio(track).then(readyTrack => {
             if (readyTrack) {
               draw()
-              announce(`${readyTrack.title} is ready. Press Space to play.`, 'Ready to play')
-            } else announce(`${track.title} could not be found in the online catalog. Import a local file instead.`, 'Audio unavailable')
+              announce(t('status.readySong', { title: readyTrack.title }), t('status.readyShort'))
+            } else announce(t('status.notFound', { title: track.title }), t('status.audioUnavailable'))
           })
         }
         draw()
@@ -315,7 +319,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         drawPlayer()
         void audio.load(playableTrack)
         await audio.play()
-      } catch { buffering = false; playback.state = 'stopped'; announce(`${track.title} could not be started. Try Space again or import the audio file.`, 'Playback failed') }
+      } catch { buffering = false; playback.state = 'stopped'; announce(t('status.startFailed', { title: track.title }), t('status.playbackFailed')) }
     }
     if (playback) announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
@@ -324,11 +328,11 @@ export function connect(config: SideAConfig = defaultConfig) {
   const demoPoints = (track: Song) => 78 + (track.art * 3 + scores.length) % 21
 
   const judgeNote = () => {
-    const demo = `Demo playback · no audio${karaoke ? ' or microphone' : ''}`
+    const demo = t('player.demo', { microphone: karaoke ? t('player.orMicrophone') : '' })
     if (!karaoke || !playback) return demo
-    if (!votes.size) return `${demo} · waiting for judges`
+    if (!votes.size) return `${demo}${t('player.waitingJudges')}`
     const average = [...votes.values()].reduce((sum, points) => sum + points, 0) / votes.size
-    return `${votes.size} judge${votes.size === 1 ? '' : 's'} · average ${average.toFixed(1)} / 10`
+    return t('player.judgesAverage', { count: votes.size, judges: t(votes.size === 1 ? 'player.judge' : 'player.judges'), average: decimalFormat.format(average) })
   }
 
   function remember(track: Song) {
@@ -348,13 +352,13 @@ export function connect(config: SideAConfig = defaultConfig) {
     votes.clear()
     playId += 1
     playback = { track, elapsed: 0, state: 'stopped' }
-    announce(`Loading ${track.title}…`, 'Starting playback')
+    announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
     draw()
     const ready = await resolveAudio(track)
     if (playback?.track !== track) return
     if (!ready) {
       playback = undefined
-      announce(`${track.title} has no playable audio.`, 'Playback failed')
+      announce(t('status.noPlayable', { title: track.title }), t('status.playbackFailed'))
       draw()
       return
     }
@@ -367,7 +371,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     } catch {
       buffering = false
       if (playback?.track === track) playback.state = 'stopped'
-      announce(`${track.title} could not be started. Press Space to try again.`, 'Playback failed')
+      announce(t('status.tryAgain', { title: track.title }), t('status.playbackFailed'))
     }
     if (playback?.track === track) announce(`${playerState()}: ${track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
@@ -390,7 +394,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       playback = undefined
       votes.clear()
       open('playing')
-      announce(`${scoresGiven.length ? 'Score' : 'Demo score'}: ${result.points} points for ${result.song.title}`)
+      announce(t('status.score', { kind: t(scoresGiven.length ? 'status.scoreKind' : 'status.demoScoreKind'), points: result.points, title: result.song.title }))
       return
     }
     const next = queue().shift()
@@ -409,7 +413,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       audio.stop()
       buffering = false
       playback = undefined
-      announce('End of the queue', 'Queue finished')
+      announce(t('status.endQueue'), t('status.queueFinished'))
     }
     draw()
   }
@@ -450,6 +454,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const song = playback?.track
     const judged = [...votes.values()]
     return {
+      locale,
       mode: karaoke ? 'karaoke' : 'jukebox',
       karaokeAvailable: config.karaokeEnabled,
       now: playback && song ? {
@@ -474,7 +479,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         else {
           const next = queue().shift()
           if (next) void startTrack(next)
-          else announce('The queue is empty. Add a song from your phone.', 'Queue empty')
+          else announce(t('status.queueEmpty'), t('status.queueEmptyShort'))
         }
         break
       case 'next': void skipNext(); break
@@ -484,7 +489,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         queue().push(song)
         void preloadAudio(song)
         draw()
-        announce(`${song.title} added to queue from a phone. ${queue().length} tracks queued.`)
+        announce(t('status.addedPhone', { title: song.title, count: queue().length }))
         break
       }
       case 'playNext': {
@@ -492,7 +497,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         queue().unshift(song)
         void preloadAudio(song)
         draw()
-        announce(`${song.title} will play next.`)
+        announce(t('status.playNext', { title: song.title }))
         break
       }
       case 'playNow': void startTrack(songFromRemote(command.song)); break
@@ -502,7 +507,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         const [removed] = queue().splice(command.index, 1)
         if (view === 'queue') index = Math.max(0, Math.min(index, queue().length - 1))
         draw()
-        announce(`${removed.title} removed from queue`)
+        announce(t('status.removed', { title: removed.title }))
         break
       }
       case 'judge':
@@ -546,25 +551,77 @@ export function connect(config: SideAConfig = defaultConfig) {
     draw()
   })
 
+  // Catalog details for local songs (cover, genre, year, artist) arrive in the
+  // background. Songs are updated in place so queue entries, history and the
+  // current selection keep pointing at the same objects.
+  const detailFields = ['artist', 'album', 'year', 'genre', 'artworkUrl', 'metadataStatus'] as const
+  function mergeLibrarySong(incoming: Song): 'added' | 'updated' | 'same' {
+    const existing = librarySongs.find(song => song.id === incoming.id)
+    if (!existing) { librarySongs.push(incoming); return 'added' }
+    let changed = false
+    const target = existing as Record<string, unknown>
+    for (const field of detailFields) {
+      const value = incoming[field]
+      if (value !== undefined && value !== target[field]) { target[field] = value; changed = true }
+    }
+    // A duration learned from the audio itself is more accurate than a catalog's.
+    if (!existing.duration && incoming.duration) { existing.duration = incoming.duration; changed = true }
+    return changed ? 'updated' : 'same'
+  }
+
+  let enrichmentTimer: ReturnType<typeof setTimeout> | undefined
+  function watchEnrichment(pending: number) {
+    if (pending <= 0) return
+    clearTimeout(enrichmentTimer)
+    let last = pending
+    let stalled = 0
+    const tick = async () => {
+      try {
+        const latest = await loadLibrary()
+        const selected = selectedSong()
+        const changed = latest.songs.map(mergeLibrarySong).some(outcome => outcome !== 'same')
+        if (changed) {
+          // Details can move a song to another group; keep the cursor on it.
+          if (selected) libraryIndex = Math.max(0, library().indexOf(selected))
+          if (view === 'library') index = libraryIndex
+          draw()
+        }
+        stalled = latest.pending < last ? 0 : stalled + 1
+        last = latest.pending
+        if (latest.pending === 0) {
+          announce(t('status.enrichDone'), t('status.enrichDoneShort'))
+          return
+        }
+      } catch {
+        stalled += 1
+      }
+      // Give up quietly if the lookup is stuck (for example offline); the next
+      // launch tries again.
+      if (stalled < 30) enrichmentTimer = setTimeout(tick, 6000)
+    }
+    enrichmentTimer = setTimeout(tick, 6000)
+  }
+
   const importButton = get('import-songs')
   const fileInput = get('song-files') as HTMLInputElement
   const fetchCatalog = async (force = false) => {
     if (catalogLoading && librarySongs.length) return
     catalogLoading = true
     draw()
-    announce('Fetching catalog sources…', 'Fetching songs')
+    announce(t('status.fetching'), t('status.fetchingShort'))
     try {
       const result = await loadCatalog({ queries: config.catalogQueries, replaceSources: config.replaceCatalogSources, cacheMinutes: config.catalogCacheMinutes, maxSongs: config.catalogMaxSongs }, undefined, force, (song, source) => {
         if (!librarySongs.some(existing => existing.id === song.id)) {
           librarySongs.push(song)
           draw()
         }
-        announce(`Loaded ${librarySongs.length} songs · ${source}`, 'Songs arriving')
+        announce(t('status.loadedArriving', { count: librarySongs.length, source }), t('status.fetchingShort'))
       })
-      const refresh = result.error ? 'Saved songs loaded; sources are temporarily unavailable.' : `${result.inserted} new song${result.inserted === 1 ? '' : 's'} discovered this boot.`
-      announce(`${librarySongs.length} songs in the catalog. ${refresh}`, 'Songs ready')
+      const refresh = result.error ? t('status.savedUnavailable') : t('status.discovered', { count: result.inserted, songs: t(result.inserted === 1 ? 'status.song' : 'status.songs') })
+      announce(t('status.catalogReady', { count: librarySongs.length, refresh }), t('status.songsReady'))
+      watchEnrichment(result.pending)
     } catch {
-      announce('The catalog could not be loaded. Import local music or try again.', 'Catalog unavailable')
+      announce(t('status.catalogFailed'), t('status.catalogUnavailable'))
     } finally {
       catalogLoading = false
       draw()
@@ -575,7 +632,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   fileInput.addEventListener('change', async () => {
     if (importInProgress) return
     importInProgress = true
-    announce('Scanning local music…', 'Scanning music')
+    announce(t('status.scanning'), t('status.scanningShort'))
     try {
       const files = Array.from(fileInput.files ?? []).filter(file => file.size > 0)
       const source = { select: async () => files.map(file => ({ file, relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath })) }
@@ -592,7 +649,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         if (song.audioUrl?.startsWith('blob:')) localUrls.add(song.audioUrl)
         draw()
       })
-      announce(`Imported ${result.imported} local track${result.imported === 1 ? '' : 's'}. Metadata providers were queried in parallel.`, 'Music ready')
+      announce(t('status.imported', { count: result.imported, tracks: t(result.imported === 1 ? 'status.track' : 'status.tracks') }), t('status.musicReady'))
     } finally { importInProgress = false; fileInput.value = '' }
   })
 
@@ -612,7 +669,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       libraryIndex = Math.max(0, reordered.findIndex(song => song === selected))
       index = libraryIndex
       draw(true)
-      announce(`Grouped by ${groupingLabel(grouping)}`)
+      announce(t('library.group.changed', { group: groupingLabel(grouping, t) }))
     } else if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
       preloadQueue()
@@ -621,7 +678,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       result = undefined
       libraryIndex = 0
       open('library')
-      announce(karaoke ? 'Karaoke mode' : 'Jukebox mode')
+      announce(karaoke ? t('status.modeKaraoke') : t('status.modeJukebox'))
     } else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
@@ -630,7 +687,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     else if (key === 'r' && view === 'remote') {
       pairing = undefined
       draw()
-      void remote?.pairing(true).then(current => { pairing = current; remotes = 0; draw(); announce('New pairing code created. Phones using the old code were disconnected.') })
+      void remote?.pairing(true).then(current => { pairing = current; remotes = 0; draw(); announce(t('status.newPairing')) })
     } else if ((key === 'arrowleft' || key === 'arrowright') && view === 'remote') {
       const count = pairing?.urls.length ?? 0
       if (count > 1) { networkIndex = (networkIndex + (key === 'arrowleft' ? -1 : 1) + count) % count; draw() }
@@ -642,7 +699,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
-      announce('Playback stopped')
+      announce(t('status.stopped'))
     } else if (key === 'arrowup' || key === 'arrowdown') {
       const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : 0
       if (!length) return
@@ -658,12 +715,12 @@ export function connect(config: SideAConfig = defaultConfig) {
       queue().push(song)
       void preloadAudio(song)
       draw()
-      announce(`${song.title} added to queue. ${queue().length} tracks queued.`)
+      announce(t('status.added', { title: song.title, count: queue().length }))
     } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {
       const [removed] = queue().splice(index, 1)
       index = Math.max(0, Math.min(index, queue().length - 1))
       draw(true)
-      announce(`${removed.title} removed from queue`)
+      announce(t('status.removed', { title: removed.title }))
     }
   })
 
@@ -682,6 +739,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   void fetchCatalog(true)
   window.addEventListener('beforeunload', () => {
     remote?.close()
+    clearTimeout(enrichmentTimer)
     audio.dispose()
     localUrls.forEach(url => URL.revokeObjectURL(url))
   }, { once: true })

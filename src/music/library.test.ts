@@ -35,4 +35,16 @@ describe('importSongs', () => {
     expect(result).toEqual({ imported: 1, skipped: 0 })
     expect(updates).toEqual(['local', 'enriched'])
   })
+
+  it('lets a catalog match replace the placeholder artist but never the local audio', async () => {
+    const updates: Array<{ artist: string; genre?: string; artworkUrl?: string; audioUrl?: string }> = []
+    const source = { select: async () => [{ file: file('Untitled.mp3') }] }
+    const reader = { read: async () => ({ title: 'Song' }) }
+    const enrichers = [{ enrich: async () => ({ artist: 'Real Artist', genre: 'Jazz', artworkUrl: 'https://img.example/c.jpg', audioUrl: 'https://audio.example/preview.m4a' }) }]
+    await importSongs({ source, reader, enrichers }, song => updates.push(song))
+
+    expect(updates[0].artist).toBe('Local file')
+    expect(updates[1]).toMatchObject({ artist: 'Real Artist', genre: 'Jazz', artworkUrl: 'https://img.example/c.jpg' })
+    expect(updates[1].audioUrl).toBe(updates[0].audioUrl)
+  })
 })

@@ -22,6 +22,7 @@ describe('loadConfig', () => {
     vi.stubGlobal('window', { __SIDE_A_CONFIG__: {
       appName: 'MY SIDE A',
       songsDirectory: '/music/songs',
+      locale: 'pt-BR',
       karaokeEnabled: false,
       defaultMode: 'karaoke',
     } })
@@ -30,6 +31,7 @@ describe('loadConfig', () => {
       ...defaultConfig,
       appName: 'MY SIDE A',
       songsDirectory: '/music/songs',
+      locale: 'pt-BR',
       karaokeEnabled: false,
       defaultMode: 'karaoke',
     })
@@ -50,6 +52,15 @@ describe('loadConfig', () => {
       appName: 'Configured Cabinet',
       demoPlayback: false,
     })
+  })
+
+  it('normalizes supported locales and the es-SP alias', () => {
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { locale: 'pt_br' } })
+    expect(loadConfig().locale).toBe('pt-BR')
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { locale: 'es-SP' } })
+    expect(loadConfig().locale).toBe('es-ES')
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { locale: 'unsupported' } })
+    expect(loadConfig().locale).toBe('en-US')
   })
 
   it('uses defaults when the local-shell value is not an object', () => {

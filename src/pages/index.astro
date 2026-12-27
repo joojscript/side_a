@@ -9,15 +9,18 @@ import { cabinet } from '../jukebox/display'
     <meta charset="UTF-8" />
     <meta http-equiv="Cache-Control" content="no-store" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="The Side A, a keyboard-operated jukebox and karaoke cabinet." />
+    <meta name="description" content="The Side A jukebox and karaoke cabinet." />
     <title>The Side A · Jukebox</title>
   </head>
   <body>
     <div id="root" set:html={cabinet()}></div>
     <script>
+      import { cabinet } from '../jukebox/display'
       import { loadConfig } from '../jukebox/config'
       import { connect } from '../jukebox/player'
-      connect(loadConfig())
+      const config = loadConfig()
+      document.querySelector('#root')!.innerHTML = cabinet(config)
+      connect(config)
     </script>
   </body>
 </html>

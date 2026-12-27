@@ -6,6 +6,7 @@ import {
 	type Song,
 	titleFromFileName,
 } from "./domain";
+import { knownArtist, pickBestMatch } from "./match";
 import type {
 	AudioPlayerPort,
 	MetadataEnricherPort,
@@ -130,7 +131,7 @@ const upgradeArtworkUrl = (value?: string) =>
 
 export class ItunesMetadataEnricher implements MetadataEnricherPort {
 	constructor(private readonly fetcher: typeof fetch = fetch) {}
-	private async search(term: string, limit: number): Promise<LocalMetadata[]> {
+	private async search(term: string, limit: number, strict = false): Promise<LocalMetadata[]> {
 		const url = `https://itunes.apple.com/search?${new URLSearchParams({
 			term: term.trim().replace(/^["']|["']$/g, ""),
 			country: "US",
@@ -146,7 +147,11 @@ export class ItunesMetadataEnricher implements MetadataEnricherPort {
 				},
 				signal: AbortSignal.timeout(5000),
 			});
-			if (!response.ok) return [];
+			if (!response.ok) {
+				// A refusal (for example a rate limit) is not the same as "no such song".
+				if (strict) throw new Error(`iTunes search failed (${response.status})`);
+				return [];
+			}
 			const data = (await response.json()) as { results?: ItunesResult[] };
 			return (data.results ?? []).flatMap((result) =>
 				result.trackName
@@ -170,21 +175,25 @@ export class ItunesMetadataEnricher implements MetadataEnricherPort {
 						]
 					: [],
 			);
-		} catch {
+		} catch (error) {
+			if (strict) throw error;
 			return [];
 		}
 	}
 	async searchSongs(term: string, limit = 10): Promise<LocalMetadata[]> {
 		return this.search(term, limit);
 	}
-	async enrich(metadata: LocalMetadata): Promise<LocalMetadata | undefined> {
+	/** Like `searchSongs`, but throws when iTunes cannot be reached or refuses. */
+	async lookupSongs(term: string, limit = 10): Promise<LocalMetadata[]> {
+		return this.search(term, limit, true);
+	}
+	/** Finds the verified catalog entry for a song, or undefined when none matches. */
+	async enrich(metadata: LocalMetadata, strict = false): Promise<LocalMetadata | undefined> {
 		if (!metadata.title) return undefined;
-		return (
-			await this.search(
-				[metadata.artist, metadata.title].filter(Boolean).join(" "),
-				1,
-			)
-		)[0];
+		const artist = knownArtist(metadata.artist);
+		const term = [artist, metadata.title].filter(Boolean).join(" ");
+		const results = await this.search(term, 10, strict);
+		return pickBestMatch({ title: metadata.title, artist }, results);
 	}
 }
 

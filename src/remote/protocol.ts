@@ -1,3 +1,5 @@
+import type { AppLocale } from '../i18n'
+
 // Wire format shared by the jukebox window (host), the relay server and the
 // phone UI. Everything that arrives from a phone is untrusted: it is validated
 // here before the jukebox acts on it or renders any of it.
@@ -17,6 +19,7 @@ export type SongLite = {
 export type RemotePlayback = 'playing' | 'paused' | 'stopped' | 'loading'
 
 export type RemoteState = {
+  locale: AppLocale
   mode: 'jukebox' | 'karaoke'
   karaokeAvailable: boolean
   now?: {

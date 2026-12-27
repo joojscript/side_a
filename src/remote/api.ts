@@ -1,4 +1,5 @@
 import { ItunesMetadataEnricher } from '../music/adapters'
+import { normalizeLocale } from '../i18n'
 import { eventStream, getHub } from './hub'
 import { lanAddresses } from './network'
 import {
@@ -159,6 +160,7 @@ async function pairing(request: Request, context: RemoteContext): Promise<Pairin
   const base = { urls: [], remotes: hub.remoteCount }
   try {
     const requestUrl = new URL(request.url)
+    const locale = normalizeLocale(hub.state?.locale)
     // The standalone Astro server is intentionally bound to loopback. Use the
     // numeric address here: `localhost` may resolve to ::1 first even though
     // Electron's server listens only on 127.0.0.1.
@@ -173,13 +175,13 @@ async function pairing(request: Request, context: RemoteContext): Promise<Pairin
           address: 'the-side-a.local',
           name: 'Bonjour · recommended for iPhone',
           kind: 'bonjour',
-          url: `http://the-side-a.local:${port}/remote?t=${hub.token}`,
+          url: `http://the-side-a.local:${port}/remote?${new URLSearchParams({ t: hub.token, lang: locale })}`,
         },
         ...lanAddresses().map(({ address, name }) => ({
           address,
           name,
           kind: 'address' as const,
-          url: `http://${address}:${port}/remote?t=${hub.token}`,
+          url: `http://${address}:${port}/remote?${new URLSearchParams({ t: hub.token, lang: locale })}`,
         })),
       ],
     }
