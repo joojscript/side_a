@@ -10,10 +10,14 @@ export type SideAConfig = {
   replaceCatalogSources: boolean
   catalogCacheMinutes: number
   catalogMaxSongs: number
+  /** How many queued songs get downloaded ahead of time, so they start without waiting. 0 turns it off. */
+  preloadAhead: number
   karaokeEnabled: boolean
   demoPlayback: boolean
   defaultMode: 'jukebox' | 'karaoke'
 }
+
+export const maxPreloadAhead = 20
 
 export const defaultConfig: SideAConfig = {
   appName: 'THE SIDE A',
@@ -25,6 +29,7 @@ export const defaultConfig: SideAConfig = {
   replaceCatalogSources: false,
   catalogCacheMinutes: 60,
   catalogMaxSongs: 24,
+  preloadAhead: 5,
   karaokeEnabled: true,
   demoPlayback: true,
   defaultMode: 'jukebox',
@@ -53,6 +58,7 @@ const mergeConfig = (value: unknown): SideAConfig => {
     ...(typeof candidate.replaceCatalogSources === 'boolean' ? { replaceCatalogSources: candidate.replaceCatalogSources } : {}),
     ...(typeof candidate.catalogCacheMinutes === 'number' && Number.isFinite(candidate.catalogCacheMinutes) && candidate.catalogCacheMinutes >= 0 ? { catalogCacheMinutes: candidate.catalogCacheMinutes } : {}),
     ...(typeof candidate.catalogMaxSongs === 'number' && Number.isInteger(candidate.catalogMaxSongs) && candidate.catalogMaxSongs > 0 ? { catalogMaxSongs: candidate.catalogMaxSongs } : {}),
+    ...(typeof candidate.preloadAhead === 'number' && Number.isInteger(candidate.preloadAhead) && candidate.preloadAhead >= 0 ? { preloadAhead: Math.min(candidate.preloadAhead, maxPreloadAhead) } : {}),
     ...(typeof candidate.karaokeEnabled === 'boolean' ? { karaokeEnabled: candidate.karaokeEnabled } : {}),
     ...(typeof candidate.demoPlayback === 'boolean' ? { demoPlayback: candidate.demoPlayback } : {}),
     ...(isMode(candidate.defaultMode) ? { defaultMode: candidate.defaultMode } : {}),

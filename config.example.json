@@ -8,6 +8,7 @@
   "replaceCatalogSources": false,
   "catalogCacheMinutes": 60,
   "catalogMaxSongs": 24,
+  "preloadAhead": 5,
   "karaokeEnabled": true,
   "demoPlayback": true,
   "defaultMode": "jukebox"

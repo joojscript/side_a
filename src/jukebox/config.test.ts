@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultConfig, loadConfig } from './config'
+import { defaultConfig, loadConfig, maxPreloadAhead } from './config'
 
 declare global {
   interface Window {
@@ -61,6 +61,20 @@ describe('loadConfig', () => {
     expect(loadConfig().locale).toBe('es-ES')
     vi.stubGlobal('window', { __SIDE_A_CONFIG__: { locale: 'unsupported' } })
     expect(loadConfig().locale).toBe('en-US')
+  })
+
+  it('reads how many queued songs to preload and keeps it sensible', () => {
+    expect(defaultConfig.preloadAhead).toBe(5)
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { preloadAhead: 8 } })
+    expect(loadConfig().preloadAhead).toBe(8)
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { preloadAhead: 0 } })
+    expect(loadConfig().preloadAhead).toBe(0)
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { preloadAhead: 500 } })
+    expect(loadConfig().preloadAhead).toBe(maxPreloadAhead)
+    for (const invalid of [-1, 2.5, '8', null]) {
+      vi.stubGlobal('window', { __SIDE_A_CONFIG__: { preloadAhead: invalid } })
+      expect(loadConfig().preloadAhead).toBe(5)
+    }
   })
 
   it('uses defaults when the local-shell value is not an object', () => {

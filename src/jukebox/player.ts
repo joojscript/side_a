@@ -81,21 +81,32 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   const preloadedSongs = new Map<string, Promise<boolean>>()
 
-  function preloadAudio(song: Song): Promise<boolean> {
+  // A song that failed to preload is not retried on every redraw; playing it
+  // explicitly still tries again.
+  const preloadFailures = new Map<string, number>()
+
+  function preloadAudio(song: Song, { retry = false } = {}): Promise<boolean> {
     if (song.source === 'local' && song.audioUrl) return Promise.resolve(true)
     if (song.source !== 'remote' && song.source !== 'demo') return Promise.resolve(false)
     const existing = preloadedSongs.get(song.id)
     if (existing) return existing
+    if (!retry && Date.now() - (preloadFailures.get(song.id) ?? 0) < 60_000) return Promise.resolve(false)
     const request = Promise.resolve().then(() => fetch(`/api/preload?${new URLSearchParams({ title: song.title, artist: song.artist })}`, {
       cache: 'no-store',
     })).then(response => response.ok).catch(() => false)
     preloadedSongs.set(song.id, request)
-    void request.then(ready => { if (!ready) preloadedSongs.delete(song.id) })
+    void request.then(ready => {
+      if (ready) return
+      preloadedSongs.delete(song.id)
+      preloadFailures.set(song.id, Date.now())
+    })
     return request
   }
 
+  // Only the songs about to play are fetched, in play order, so the nearest one
+  // is never stuck behind a long queue. Anything later joins as the queue moves.
   function preloadQueue() {
-    queue().forEach(song => { void preloadAudio(song) })
+    queue().slice(0, config.preloadAhead).forEach(song => { void preloadAudio(song) })
   }
 
   async function resolveAudio(song: Song): Promise<Song | undefined> {
@@ -106,7 +117,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     loadingTrack = song
     drawPlayer()
     const request = (async () => {
-      const preloaded = await preloadedSongs.get(song.id)
+      const preloaded = await preloadAudio(song, { retry: true })
       if (preloaded) {
         Object.assign(song, {
           audioUrl: `/api/audio?${new URLSearchParams({ title: song.title, artist: song.artist })}`,
@@ -306,6 +317,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     get('menu-list').innerHTML = menu(karaoke, view, t)
     get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping, t), t)
     get('queue-count').textContent = String(queue().length).padStart(2, '0')
+    preloadQueue()
     get('queue-preview').innerHTML = queue().length
       ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
       : `<div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t(karaoke ? 'queue.item.song' : 'queue.item.record') })}</small></div>`
@@ -534,7 +546,6 @@ export function connect(config: SideAConfig = defaultConfig) {
       case 'enqueue': {
         const song = songFromRemote(command.song)
         queue().push(song)
-        void preloadAudio(song)
         draw()
         announce(t('status.addedPhone', { title: song.title, count: queue().length }))
         break
@@ -542,7 +553,6 @@ export function connect(config: SideAConfig = defaultConfig) {
       case 'playNext': {
         const song = songFromRemote(command.song)
         queue().unshift(song)
-        void preloadAudio(song)
         draw()
         announce(t('status.playNext', { title: song.title }))
         break
@@ -760,7 +770,6 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === 'enter' && view === 'library') {
       const song = selectedSong()
       queue().push(song)
-      void preloadAudio(song)
       draw()
       announce(t('status.added', { title: song.title, count: queue().length }))
     } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {

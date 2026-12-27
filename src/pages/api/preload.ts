@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
-import { preloadSongAudio } from "../../music/stream-server";
+import { openSongAudio } from "../../music/stream-server";
 
+/** Resolves once the song can start playing instantly; the rest keeps downloading. */
 export const GET: APIRoute = async ({ url }) => {
   const title = url.searchParams.get("title")?.trim();
   const artist = url.searchParams.get("artist")?.trim() ?? "";
@@ -12,7 +13,7 @@ export const GET: APIRoute = async ({ url }) => {
   }
 
   try {
-    await preloadSongAudio(title, artist);
+    await openSongAudio(title, artist, false);
     return Response.json({ ready: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Failed to preload queued song", error);
