@@ -99,11 +99,14 @@ export type AudioInput = {
 
 export type AudioPipelineState = 'idle' | 'requesting' | 'listening' | 'error'
 
+/** Something that did not work as asked (a microphone not found) while the rest carried on. */
+export type AudioWarning = { kind: 'no-device' | 'no-channel'; singer: string; detail: string }
+
 export type AudioPipelineSnapshot = {
   state: AudioPipelineState
-  error?: string
-  /** Things that did not work as asked (a microphone not found) while the rest carried on. */
-  warnings: string[]
+  /** `denied`: the person refused microphone access; `none`: no usable microphone. */
+  error?: 'denied' | 'none'
+  warnings: AudioWarning[]
   singers: SingerReport[]
   elapsed: number
   /** What each singer is listening through, for display. */
@@ -164,7 +167,7 @@ export class LocalKaraokeEngine {
     this.options = options
     this.setSnapshot({ ...idle(), state: 'requesting' })
     try {
-      const warnings: string[] = []
+      const warnings: AudioWarning[] = []
       const devices = await this.resolveDevices(options.singers, warnings)
       if (run !== this.run) return
       const context = new AudioContext()
@@ -190,7 +193,7 @@ export class LocalKaraokeEngine {
         source.connect(splitter)
         for (const singer of group.singers) {
           const channel = singer.channel ?? 0
-          if (channel >= available) warnings.push(`${singer.name}: ${group.label} has ${available} channel${available === 1 ? '' : 's'}, not ${channel + 1}`)
+          if (channel >= available) warnings.push({ kind: 'no-channel', singer: singer.name, detail: `${group.label} · ${available}` })
           const analyser = context.createAnalyser()
           analyser.fftSize = 2048
           analyser.smoothingTimeConstant = 0
@@ -198,7 +201,7 @@ export class LocalKaraokeEngine {
           tracks.push({ name: singer.name, label: group.label, analyser, frames: [] })
         }
       }
-      if (!tracks.length) throw new Error('No usable microphone was found.')
+      if (!tracks.length) throw new Error('none')
       this.tracks = tracks
       this.lastTime = -1
       this.lastReport = 0
@@ -208,12 +211,12 @@ export class LocalKaraokeEngine {
       if (run !== this.run) return
       this.release()
       const denied = error instanceof DOMException && error.name === 'NotAllowedError'
-      this.setSnapshot({ ...idle(), state: 'error', error: denied ? 'Microphone permission was denied.' : error instanceof Error && error.message ? error.message : 'No usable microphone was found.' })
+      this.setSnapshot({ ...idle(), state: 'error', error: denied ? 'denied' : 'none' })
     }
   }
 
   /** Matches each singer to an input device. Opening the default input first is what makes the browser reveal device names. */
-  private async resolveDevices(singers: SingerSetup[], warnings: string[]) {
+  private async resolveDevices(singers: SingerSetup[], warnings: AudioWarning[]) {
     const named = singers.some(singer => singer.deviceLabel)
     let inputs: MediaDeviceInfo[] = []
     if (named) {
@@ -228,7 +231,7 @@ export class LocalKaraokeEngine {
       if (singer.deviceLabel) {
         const wanted = singer.deviceLabel.toLowerCase()
         const match = inputs.find(device => device.label.toLowerCase().includes(wanted))
-        if (!match) { warnings.push(`${singer.name}: no microphone matches “${singer.deviceLabel}”`); continue }
+        if (!match) { warnings.push({ kind: 'no-device', singer: singer.name, detail: singer.deviceLabel }); continue }
         deviceId = match.deviceId
         label = match.label
       }
@@ -239,6 +242,9 @@ export class LocalKaraokeEngine {
     }
     return [...groups.values()]
   }
+
+  /** Replaces the lyric lines being graded against, for example once they have finished loading. */
+  setWindows(windows: LyricWindow[]) { if (this.options) this.options = { ...this.options, windows } }
 
   /** The grades so far (or, after the song, the final ones). */
   reports(until?: number): SingerReport[] {

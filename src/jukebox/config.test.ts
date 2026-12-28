@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultConfig, loadConfig, maxPreloadAhead } from './config'
+import { defaultConfig, loadConfig, maxPreloadAhead, maxSingers } from './config'
 
 declare global {
   interface Window {
@@ -75,6 +75,26 @@ describe('loadConfig', () => {
       vi.stubGlobal('window', { __SIDE_A_CONFIG__: { preloadAhead: invalid } })
       expect(loadConfig().preloadAhead).toBe(5)
     }
+  })
+
+  it('reads who is singing, accepting plain names and per-microphone entries', () => {
+    expect(defaultConfig).toMatchObject({ scoring: true, singers: [], scoringLatencyMs: 0 })
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { singers: ['Maya', { name: ' Jules ', microphone: ' Scarlett ', channel: 1 }, { microphone: 'USB' }, 42, null, { name: 'Rin', channel: -1 }] } })
+    expect(loadConfig().singers).toEqual([
+      { name: 'Maya' },
+      { name: 'Jules', microphone: 'Scarlett', channel: 1 },
+      { name: '3', microphone: 'USB' },
+      { name: 'Rin' },
+    ])
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { singers: Array.from({ length: 20 }, (_, index) => `S${index}`) } })
+    expect(loadConfig().singers).toHaveLength(maxSingers)
+  })
+
+  it('keeps the scoring switch and microphone delay within sensible bounds', () => {
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { scoring: false, scoringLatencyMs: 5000 } })
+    expect(loadConfig()).toMatchObject({ scoring: false, scoringLatencyMs: 1000 })
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { scoring: 'no', scoringLatencyMs: -5 } })
+    expect(loadConfig()).toMatchObject({ scoring: true, scoringLatencyMs: 0 })
   })
 
   it('uses defaults when the local-shell value is not an object', () => {

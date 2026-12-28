@@ -69,6 +69,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
           </div>
           <div id="karaoke-stage" class="karaoke-stage" aria-label="${t('karaoke.stage')}"></div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0, 0, undefined, undefined, t)).join('')}</ul></div>
+          <div id="singers" class="singers" aria-label="${t('scoring.heading')}" hidden></div>
           <div class="key-strip" id="hints" aria-label="${t('footer.control')}">${hints(false, 'library', false, t('library.group.alphabetical'), t)}</div>
         </section>
         <aside class="side-stack" aria-label="Player and cabinet menu">

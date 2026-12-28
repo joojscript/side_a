@@ -109,6 +109,7 @@ export function createKaraokeResolver(deps: KaraokeDeps) {
 					sourceTitle: found.candidate.title,
 					channel: found.candidate.channel,
 					sourceId: found.candidate.id,
+					duration: found.candidate.duration,
 					confidence: found.confidence,
 					...(found.chosen ? { chosen: true } : {}),
 				});

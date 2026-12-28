@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasSyncedLines, lyricWindowsFromSynced } from "./karaoke";
+import { hasSyncedLines, lyricsFitTrack, lyricWindowsFromSynced } from "./karaoke";
 
 const line = (time: number, text: string) => ({ time, text });
 
@@ -32,5 +32,18 @@ describe("hasSyncedLines", () => {
 		expect(hasSyncedLines(null)).toBe(false);
 		expect(hasSyncedLines({ synced: [line(1, "a"), line(2, ""), line(3, "b")] })).toBe(false);
 		expect(hasSyncedLines({ synced: [line(1, "a"), line(2, "b"), line(3, "c"), line(4, "d")] })).toBe(true);
+	});
+});
+
+describe("lyricsFitTrack", () => {
+	it("trusts the timings of an instrumental or separated track, which is the original recording", () => {
+		expect(lyricsFitTrack({ kind: "built" }, 200)).toBe(true);
+	});
+
+	it("trusts a karaoke video only when it is about as long as the song", () => {
+		expect(lyricsFitTrack({ kind: "video", duration: 203 }, 200)).toBe(true);
+		expect(lyricsFitTrack({ kind: "video", duration: 214 }, 180)).toBe(false);
+		expect(lyricsFitTrack({ kind: "video" }, 200)).toBe(false);
+		expect(lyricsFitTrack({ kind: "video", duration: 200 }, undefined)).toBe(false);
 	});
 });

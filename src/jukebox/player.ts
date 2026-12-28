@@ -5,7 +5,9 @@ import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog, loadLibrary } from '../music/catalog'
 import { activeLyricIndex, loadLyrics, type Lyrics } from '../music/lyrics'
-import { chooseKaraokeVersion, loadKaraokeState, loadKaraokeVersions, type KaraokeState, type KaraokeVersion } from '../music/karaoke'
+import { chooseKaraokeVersion, loadKaraokeState, loadKaraokeVersions, lyricsFitTrack, lyricWindowsFromSynced, type KaraokeState, type KaraokeVersion } from '../music/karaoke'
+import { LocalKaraokeEngine, type AudioPipelineSnapshot, type SingerSetup } from './audio-engine'
+import { groupScore, type SingerReport } from './scoring'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
@@ -13,7 +15,7 @@ import { groupedLibrarySongs, groupingLabel, libraryGroupings, sortLibrarySongs,
 import { createTranslator } from '../i18n'
 
 type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores' | 'versions'
-type Score = { song: Song; points: number; date: Date; judges?: number }
+type Score = { song: Song; points: number; date: Date; judges?: number; /** Each singer's grade from the microphone, when it was listening. */ singers?: SingerReport[]; /** The microphone was listening but nobody was heard. */ listened?: boolean }
 type Playback = { track: Song; elapsed: number; state: 'playing' | 'paused' | 'stopped' }
 const exampleDate = (daysAgo: number) => {
   const date = new Date()
@@ -42,6 +44,13 @@ export function connect(config: SideAConfig = defaultConfig) {
   stage.append(mediaElement)
   const audio = new BrowserAudioPlayer(mediaElement)
   let karaokeVideo = false
+  // Grades the singers from the microphone while a karaoke song plays.
+  const engine = new LocalKaraokeEngine()
+  let mic: AudioPipelineSnapshot | undefined
+  function stopAudio() {
+    audio.stop()
+    engine.stop()
+  }
   let importInProgress = false
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
@@ -124,7 +133,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   const karaokeRequested = new Set<string>()
   const KARAOKE_POLL_MS = 1500
   const KARAOKE_GIVE_UP_MS = 20 * 60_000
-  type KaraokeMedia = { media: Song; video: boolean }
+  type KaraokeMedia = { media: Song; video: boolean; /** The song's timed lyrics line up with this track. */ lyricsFit: boolean }
 
   /** Only starts the server preparing a queued song's karaoke track, once per song. */
   function warmKaraoke(song: Song) {
@@ -145,7 +154,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       let state: KaraokeState
       try { state = await loadKaraokeState(query) } catch { return undefined }
       if (cancelled()) return undefined
-      if (state.status === 'ready') return { media: { ...song, audioUrl: state.track.mediaUrl }, video: state.track.kind === 'video' }
+      if (state.status === 'ready') return { media: { ...song, audioUrl: state.track.mediaUrl }, video: state.track.kind === 'video', lyricsFit: lyricsFitTrack(state.track, song.duration) }
       if (state.status === 'unavailable' || Date.now() - started > KARAOKE_GIVE_UP_MS) return undefined
       if (announced !== state.step) {
         announced = state.step
@@ -235,6 +244,51 @@ export function connect(config: SideAConfig = defaultConfig) {
     // The song on stage is replaced by the new version, from the start.
     if (playback?.track === song) void startTrack(song, { record: false })
   }
+
+  const singerSetups = (): SingerSetup[] => config.singers.length
+    ? config.singers.map(singer => ({ name: singer.name, deviceLabel: singer.microphone, channel: singer.channel }))
+    : [{ name: t('scoring.singer') }]
+
+  /**
+   * Starts listening for the song that just began. The lyric lines to grade
+   * against arrive a moment later and are only used when they line up with the
+   * track; otherwise singers are graded on how much of the song they sang.
+   */
+  function beginScoring(track: Song, lyricsFit: boolean) {
+    if (!config.scoring) return
+    void engine.start({
+      singers: singerSetups(),
+      windows: [],
+      clock: () => mediaElement.currentTime,
+      latencySeconds: config.scoringLatencyMs / 1000,
+    })
+    if (!lyricsFit) return
+    loadLyrics({ title: track.title, artist: track.artist, album: track.album, duration: track.duration }).then(lyrics => {
+      if (playback?.track === track) engine.setWindows(lyricWindowsFromSynced(lyrics?.synced ?? [], track.duration))
+    }, () => {})
+  }
+
+  const scoringWarning = (warning: AudioPipelineSnapshot['warnings'][number]) =>
+    t(warning.kind === 'no-device' ? 'scoring.noDevice' : 'scoring.noChannel', { singer: warning.singer, detail: warning.detail })
+
+  /** The live grade strip under the screen. It is updated in place, a few times a second. */
+  function drawSingers() {
+    const strip = document.getElementById('singers')
+    if (!strip) return
+    const state = mic
+    const listening = state?.state === 'listening' && karaoke
+    document.getElementById('audio-panel')?.classList.toggle('is-listening', listening)
+    const status = document.getElementById('audio-status')
+    if (status) status.textContent = t(listening ? 'player.localMicListening' : 'player.localMicIdle')
+    const show = karaoke && config.scoring && Boolean(playback) && !result && state !== undefined && state.state !== 'idle'
+    strip.toggleAttribute('hidden', !show)
+    if (!show || !state) return
+    if (state.state === 'requesting') strip.innerHTML = `<span class="singers-note"><span class="loading-spinner is-small" aria-hidden="true"></span> ${t('scoring.requesting')}</span>`
+    else if (state.state === 'error') strip.innerHTML = `<span class="singers-note is-problem">${t(state.error === 'denied' ? 'scoring.denied' : 'scoring.none')}</span>`
+    else strip.innerHTML = state.singers.map(singer => `<span class="singer"><b>${esc(singer.name)}</b><span class="singer-meter" aria-hidden="true"><i style="width:${singer.score}%"></i></span><em aria-label="${esc(singer.name)}: ${singer.score}">${singer.score}</em></span>`).join('')
+      + state.warnings.map(warning => `<span class="singers-note is-problem">${esc(scoringWarning(warning))}</span>`).join('')
+  }
+  engine.onChange(snapshot => { mic = snapshot; drawSingers() })
 
   // Lyrics are looked up once per song and only while the Now playing screen is
   // open. `lyricsState` is what the screen currently shows for the playing track.
@@ -385,7 +439,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       else if (state.status === 'failed') body.innerHTML = `<div class="empty-screen"><strong>${t('versions.failedTitle')}</strong><span>${t('versions.failedBody')}</span></div>`
       else {
         const row = (i: number, title: string, detail: string, end: string, dim = false) => `
-          <li id="track-${i}" role="option" aria-selected="${i === index}" class="track ${i === index ? 'is-selected' : ''} ${dim ? 'is-dim' : ''}">
+          <li id="track-${i}" role="option" aria-selected="${i === index}" class="track is-version ${i === index ? 'is-selected' : ''} ${dim ? 'is-dim' : ''}">
             <span class="track-index">${i === index ? '<span aria-hidden="true">▸</span>' : number(i)}</span>
             <span class="track-text"><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>
             <span class="track-end">${end}</span></li>`
@@ -415,7 +469,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       count = result ? t('result.score') : playerState()
       body.innerHTML = result ? `
         <div class="performance"><div class="performance-art">${icon('score')}</div><strong class="result-score">${result.points}<small> / 100</small></strong>
-        <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${result.judges ? t('result.judgedBy', { count: result.judges, phones: t(result.judges === 1 ? 'result.phone' : 'result.phones') }) : t('result.demo')}</p><p>${t('result.saved')}</p></div>` :
+        <h3>${esc(result.song.title)}</h3><p>${dateFormat.format(result.date)} · ${resultBasis(result)}</p>${singerRows(result)}<p>${t('result.saved')}</p></div>` :
         `<div class="performance ${track ? 'has-song' : ''}"><div class="performance-art ${track ? 'is-cover' : ''}">${track ? `<span class="artwork-frame">${art(track)}${track.artworkUrl ? `<img class="artwork-image" src="${esc(track.artworkUrl)}" alt="" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded')" />` : ''}</span>` : icon(karaoke ? 'mic' : 'record')}</div>
         <div class="performance-text"><h3>${esc(track?.title ?? t('player.readyWhen'))}</h3><p>${track ? `${esc(track.artist)}${track.album ? ` · ${esc(track.album)}` : ''}${track.year ? ` · ${track.year}` : ''}` : t('player.selectOrQueue')}</p>
         <p id="play-time">${track ? `${clock(playback!.elapsed)} / ${clock(track.duration)}` : ''}</p><p class="demo-note" id="judge-note">${judgeNote()}</p></div>
@@ -440,6 +494,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
       : `<div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t(karaoke ? 'queue.item.song' : 'queue.item.record') })}</small></div>`
     drawPlayer()
+    drawSingers()
     remote?.pushLibrary()
     if (focus || hadFocus) {
       const listbox = body.querySelector<HTMLElement>('[role="listbox"]')
@@ -508,6 +563,17 @@ export function connect(config: SideAConfig = defaultConfig) {
     draw()
   }
 
+  const resultBasis = (finished: Score) => {
+    const phones = t(finished.judges === 1 ? 'result.phone' : 'result.phones')
+    if (finished.singers) return finished.judges ? t('result.micAndJudges', { count: finished.judges, phones }) : t('result.mic')
+    if (finished.judges) return t('result.judgedBy', { count: finished.judges, phones })
+    return t(finished.listened ? 'result.noSinging' : 'result.demo')
+  }
+
+  const singerRows = (finished: Score) => finished.singers
+    ? `<ul class="result-singers">${finished.singers.map(singer => `<li><strong>${esc(singer.name)}</strong><span>${singer.score}</span><small>${t('scoring.pitch')} ${singer.pitch}${singer.timing === undefined ? '' : ` · ${t('scoring.timing')} ${singer.timing}`} · ${t('scoring.lyrics')} ${singer.lyrics}</small></li>`).join('')}</ul>`
+    : ''
+
   const demoPoints = (track: Song) => 78 + (track.art * 3 + scores.length) % 21
 
   const judgeNote = () => {
@@ -530,7 +596,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   async function startTrack(track: Song, { record = true } = {}) {
     const previous = playback?.track
     if (record && previous && previous !== track) remember(previous)
-    audio.stop()
+    stopAudio()
     result = undefined
     votes.clear()
     playId += 1
@@ -538,6 +604,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
     draw()
     let ready: Song | undefined
+    let lyricsFit = false
     karaokeVideo = false
     if (karaoke) {
       loadingTrack = track
@@ -545,7 +612,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       const prepared = await prepareKaraoke(track, () => playback?.track !== track).finally(() => {
         if (loadingTrack === track) loadingTrack = undefined
       })
-      if (prepared) { ready = prepared.media; karaokeVideo = prepared.video }
+      if (prepared) { ready = prepared.media; karaokeVideo = prepared.video; lyricsFit = prepared.lyricsFit }
     } else ready = await resolveAudio(track)
     if (playback?.track !== track) return
     if (!ready) {
@@ -560,7 +627,10 @@ export function connect(config: SideAConfig = defaultConfig) {
       drawPlayer()
       await audio.load(ready)
       await audio.play()
-      if (playback?.track === track) playback.state = 'playing'
+      if (playback?.track === track) {
+        playback.state = 'playing'
+        if (karaoke) beginScoring(track, lyricsFit)
+      }
     } catch {
       buffering = false
       if (playback?.track === track) playback.state = 'stopped'
@@ -575,19 +645,23 @@ export function connect(config: SideAConfig = defaultConfig) {
     const finished = playback.track
     remember(finished)
     if (karaoke) {
-      audio.stop()
+      // The grades must be read before the microphone is released.
+      const reports = engine.listening ? engine.finish() : []
+      stopAudio()
       buffering = false
       const scoresGiven = [...votes.values()]
-      // Judges rate 1-10 from their phones; with nobody judging, fall back to a demo score.
-      const points = scoresGiven.length
-        ? Math.round(scoresGiven.reduce((sum, value) => sum + value, 0) / scoresGiven.length * 10)
-        : demoPoints(finished)
-      result = { song: finished, points, date: new Date(), judges: scoresGiven.length || undefined }
+      // With the microphone listening, the singers' own grades count; nobody singing (or no
+      // microphone) leaves the phones' judges, and with nobody judging a demo score.
+      const heard = reports.some(report => report.voicedSeconds >= 1)
+      const auto = heard ? groupScore(reports) : undefined
+      const judged = scoresGiven.length ? Math.round(scoresGiven.reduce((sum, value) => sum + value, 0) / scoresGiven.length * 10) : undefined
+      const points = auto !== undefined && judged !== undefined ? Math.round((auto + judged) / 2) : auto ?? judged ?? demoPoints(finished)
+      result = { song: finished, points, date: new Date(), judges: scoresGiven.length || undefined, singers: heard ? reports : undefined, listened: reports.length > 0 && !heard }
       scores.push(result)
       playback = undefined
       votes.clear()
       open('playing')
-      announce(t('status.score', { kind: t(scoresGiven.length ? 'status.scoreKind' : 'status.demoScoreKind'), points: result.points, title: result.song.title }))
+      announce(t('status.score', { kind: t(auto !== undefined || judged !== undefined ? 'status.scoreKind' : 'status.demoScoreKind'), points: result.points, title: result.song.title }))
       return
     }
     const next = queue().shift()
@@ -603,7 +677,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     if (next) return startTrack(next)
     if (playback) {
       remember(playback.track)
-      audio.stop()
+      stopAudio()
       buffering = false
       playback = undefined
       announce(t('status.endQueue'), t('status.queueFinished'))
@@ -868,7 +942,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
       // The current song is put back in line, so its sound must not play on without it.
-      audio.stop()
+      stopAudio()
       karaokeVideo = false
       buffering = false
       preloadQueue()
@@ -896,7 +970,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     } else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
     else if (key === ' ') togglePlay()
     else if (key === 'x' && playback) {
-      audio.stop()
+      stopAudio()
       buffering = false
       playback.elapsed = 0
       playback.state = 'stopped'

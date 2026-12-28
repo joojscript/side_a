@@ -41,6 +41,8 @@ export type KaraokeTrack = {
 	/** The YouTube video the track came from, when it came from one. */
 	sourceTitle?: string;
 	channel?: string;
+	/** Length of the source video, in seconds, when known. */
+	duration?: number;
 	/** The YouTube video id, which a person's choice of version is matched against. */
 	sourceId?: string;
 	confidence?: number;
@@ -96,4 +98,15 @@ export async function chooseKaraokeVersion(query: KaraokeQuery, id: string | und
 		body: JSON.stringify({ title: query.title, artist: query.artist, duration: query.duration, id: id ?? null }),
 	});
 	if (!response.ok) throw new Error(`Choosing a karaoke version failed (${response.status})`);
+}
+
+/**
+ * Whether the song's timed lyrics line up with this track. An instrumental or
+ * separated track is the original recording; a karaoke video is somebody's
+ * re-creation, so it only lines up when it is (nearly) the same length.
+ */
+export function lyricsFitTrack(track: Pick<KaraokeTrack, "kind" | "duration">, songDuration: number | undefined): boolean {
+	if (track.kind === "built") return true;
+	if (!track.duration || !songDuration) return false;
+	return Math.abs(track.duration - songDuration) / songDuration <= 0.02;
 }
