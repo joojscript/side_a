@@ -151,6 +151,7 @@ export class LocalKaraokeEngine {
   private timer?: number
   private startedAt = 0
   private tracks: SingerTrack[] = []
+  private windows: LyricWindow[] = lyricWindows
   private listeners = new Set<Listener>()
   private snapshot: AudioPipelineSnapshot = { state: 'idle', singers: [], elapsed: 0, inputLabels: [] }
 
@@ -164,6 +165,9 @@ export class LocalKaraokeEngine {
       channelCount: 1,
     }))
   }
+
+  /** Scores against these lyric windows (see `lyricWindowsFromSynced`) instead of the built-in demo lines. */
+  setLyricWindows(windows: LyricWindow[]) { this.windows = windows.length ? windows : lyricWindows }
 
   onChange(listener: Listener) {
     this.listeners.add(listener)
@@ -212,13 +216,13 @@ export class LocalKaraokeEngine {
 
   private sample() {
     const now = performance.now() / 1000 - this.startedAt
-    const currentLyrics = lyricWindows.find((window) => now >= window.start && now < window.end)
+    const currentLyrics = this.windows.find((window) => now >= window.start && now < window.end)
     const singers = this.tracks.map((track) => {
       const buffer = new Float32Array(track.analyser.fftSize)
       track.analyser.getFloatTimeDomainData(buffer)
       track.frames.push({ time: now, ...detectPitch(buffer, this.context!.sampleRate) })
       if (track.frames.length > 180) track.frames.shift()
-      return { ...scorePitch(track.frames, lyricWindows, now), name: track.name }
+      return { ...scorePitch(track.frames, this.windows, now), name: track.name }
     })
     this.setSnapshot({ state: 'listening', singers, currentLyrics, elapsed: now, inputLabels: this.tracks.map((track) => track.name) })
   }

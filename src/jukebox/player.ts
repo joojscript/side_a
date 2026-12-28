@@ -30,6 +30,8 @@ export function connect(config: SideAConfig = defaultConfig) {
   const queues: [Song[], Song[]] = [[], []]
   const librarySongs: Song[] = []
   let catalogLoading = true
+  // Online songs still being checked for karaoke support; the karaoke list fills in as they finish.
+  let karaokePending = 0
   const localUrls = new Set<string>()
   const audio = new BrowserAudioPlayer()
   let importInProgress = false
@@ -261,9 +263,14 @@ export function connect(config: SideAConfig = defaultConfig) {
       heading = isQueue ? t('queue.title') : (karaoke ? t('library.karaokeTitle') : t('library.title'))
       kicker = isQueue ? t('queue.kicker') : (karaoke ? t('library.karaokeKicker') : t('library.kicker'))
       count = t('library.tracks', { count: String(tracks.length).padStart(2, '0') })
+      const checkingKaraoke = karaoke && !isQueue && karaokePending > 0
       const emptyMessage = isQueue
         ? `<div class="empty-screen">${icon('queue')}<strong>${t('queue.emptyTitle')}</strong><span>${t('queue.emptyBody')}</span></div>`
-        : `<div class="empty-screen">${icon('record')}<strong>${t('library.emptyTitle')}</strong><span>${t('library.emptyBody')}</span></div>`
+        : checkingKaraoke
+          ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.karaokeCheckingTitle')}</strong><span>${t('library.karaokeCheckingBody')}</span></div>`
+          : karaoke
+            ? `<div class="empty-screen">${icon('mic')}<strong>${t('library.karaokeEmptyTitle')}</strong><span>${t('library.karaokeEmptyBody')}</span></div>`
+            : `<div class="empty-screen">${icon('record')}<strong>${t('library.emptyTitle')}</strong><span>${t('library.emptyBody')}</span></div>`
       body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.loadingTitle')}</strong><span>${t('library.loadingBody')}</span></div>` : tracks.length ? `
         <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
         ${(isQueue ? tracks.map(song => ({ song, heading: undefined })) : groupedLibrarySongs(tracks, grouping, locale, t)).map(({ song, heading }, i) => songRow(song, i, i === index,
@@ -611,7 +618,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   // Catalog details for local songs (cover, genre, year, artist) arrive in the
   // background. Songs are updated in place so queue entries, history and the
   // current selection keep pointing at the same objects.
-  const detailFields = ['artist', 'album', 'year', 'genre', 'artworkUrl', 'metadataStatus'] as const
+  const detailFields = ['artist', 'album', 'year', 'genre', 'artworkUrl', 'metadataStatus', 'karaoke'] as const
   function mergeLibrarySong(incoming: Song): 'added' | 'updated' | 'same' {
     const existing = librarySongs.find(song => song.id === incoming.id)
     if (!existing) { librarySongs.push(incoming); return 'added' }
@@ -635,6 +642,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const tick = async () => {
       try {
         const latest = await loadLibrary()
+        karaokePending = latest.karaokePending
         const selected = selectedSong()
         const changed = latest.songs.map(mergeLibrarySong).some(outcome => outcome !== 'same')
         if (changed) {
@@ -643,9 +651,11 @@ export function connect(config: SideAConfig = defaultConfig) {
           if (view === 'library') index = libraryIndex
           draw()
         }
-        stalled = latest.pending < last ? 0 : stalled + 1
-        last = latest.pending
-        if (latest.pending === 0) {
+        const outstanding = latest.pending + latest.karaokePending
+        stalled = outstanding < last ? 0 : stalled + 1
+        last = outstanding
+        if (outstanding === 0) {
+          if (!changed && karaoke) draw()
           announce(t('status.enrichDone'), t('status.enrichDoneShort'))
           return
         }
@@ -676,7 +686,8 @@ export function connect(config: SideAConfig = defaultConfig) {
       })
       const refresh = result.error ? t('status.savedUnavailable') : t('status.discovered', { count: result.inserted, songs: t(result.inserted === 1 ? 'status.song' : 'status.songs') })
       announce(t('status.catalogReady', { count: librarySongs.length, refresh }), t('status.songsReady'))
-      watchEnrichment(result.pending)
+      karaokePending = result.karaokePending
+      watchEnrichment(result.pending + result.karaokePending)
     } catch {
       announce(t('status.catalogFailed'), t('status.catalogUnavailable'))
     } finally {
