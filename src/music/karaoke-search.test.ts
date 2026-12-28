@@ -51,6 +51,12 @@ describe("scoreCandidate", () => {
 		expect(scoreCandidate(video("Tom Jobím - Garôta de Ipanema karaoke", { duration: 300 }), accented, "karaoke")).toBeGreaterThanOrEqual(0.7);
 	});
 
+	it("tolerates a final word spelled with its dropped letters, but not a different short word", () => {
+		expect(scoreCandidate(video("Journey - Don't Stop Believing [CC] [Karaoke Instrumental]"), song, "karaoke")).toBeGreaterThanOrEqual(0.7);
+		const short = { title: "Love", artist: "Journey", duration: 250 };
+		expect(scoreCandidate(video("Journey - Lovers (Karaoke Version)"), short, "karaoke")).toBe(0);
+	});
+
 	it("requires more than a title match when the song's length is unknown", () => {
 		expect(scoreCandidate(video("Journey - Don't Stop Believin' (Karaoke)"), { ...song, duration: undefined }, "karaoke")).toBeLessThan(0.7);
 	});

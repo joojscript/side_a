@@ -2,10 +2,12 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { KaraokeQuery, KaraokeState, KaraokeStep, KaraokeTrack } from "./karaoke";
-import { parseSearchOutput, pickBest, searchQuery, type SongInfo, type VideoCandidate } from "./karaoke-search";
+import { hasSyncedLines, type KaraokeQuery, type KaraokeState, type KaraokeStep, type KaraokeTrack } from "./karaoke";
+import { parseSearchOutput, rankCandidates, searchQuery, type SongInfo, type VideoCandidate } from "./karaoke-search";
+import type { Lyrics } from "./lyrics";
+import { findLyrics } from "./lyrics-server";
 import { createLimiter, ytDlpPath } from "./stream-server";
 
 const execute = promisify(execFile);
@@ -16,6 +18,10 @@ export type KaraokeDeps = {
 	searchVideos(query: string): Promise<VideoCandidate[]>;
 	/** Downloads the video (with its sound) to `<prefix>.<ext>` and resolves with the file path. */
 	downloadVideo(candidate: VideoCandidate, prefix: string): Promise<string>;
+	/** Downloads just the sound to `<prefix>.<ext>` and resolves with the file path. */
+	downloadAudio(candidate: VideoCandidate, prefix: string): Promise<string>;
+	/** Timed lyrics for the song, which a built karaoke track is sung from. */
+	findLyrics(song: SongInfo): Promise<Lyrics | null>;
 	now?: () => number;
 };
 
@@ -48,22 +54,56 @@ export function createKaraokeResolver(deps: KaraokeDeps) {
 		const cached = await readMeta(key);
 		if (cached) return { status: "ready", track: cached.track };
 
+		// First choice: a finished karaoke video, with its own on-screen lyrics.
 		report("searching");
-		const found = pickBest(await deps.searchVideos(searchQuery(song, "karaoke")), song, "karaoke");
-		if (!found) return { status: "unavailable", reason: "no-source" };
+		const videos = rankCandidates(await deps.searchVideos(searchQuery(song, "karaoke")), song, "karaoke");
+		for (const found of videos.slice(0, 2)) {
+			try {
+				report("downloading");
+				const path = await deps.downloadVideo(found.candidate, join(deps.cacheDirectory, `${key}.video`));
+				return await keep(key, path, {
+					kind: "video",
+					origin: "youtube-karaoke",
+					mediaUrl: mediaUrlFor(key, "video"),
+					sourceTitle: found.candidate.title,
+					channel: found.candidate.channel,
+					confidence: found.confidence,
+				});
+			} catch (error) {
+				// A removed or blocked video must not stop the next candidate, or the fallback below.
+				console.error(`Karaoke video ${found.candidate.id} could not be downloaded`, error);
+			}
+		}
 
-		report("downloading");
-		const path = await deps.downloadVideo(found.candidate, join(deps.cacheDirectory, `${key}.video`));
-		const file = path.slice(deps.cacheDirectory.length + 1);
-		const track: KaraokeTrack = {
-			kind: "video",
-			origin: "youtube-karaoke",
-			mediaUrl: mediaUrlFor(key, "video"),
-			sourceTitle: found.candidate.title,
-			channel: found.candidate.channel,
-			confidence: found.confidence,
-		};
-		await writeFile(metaPath(key), JSON.stringify({ track, file } satisfies Meta));
+		// Otherwise build one: an instrumental to sing over, with lyrics timed to the original.
+		report("lyrics");
+		if (!hasSyncedLines(await deps.findLyrics(song))) return { status: "unavailable", reason: "no-source" };
+
+		report("instrumental");
+		// Lyric timings belong to the original recording, so the instrumental must be the same length.
+		const instrumentals = rankCandidates(await deps.searchVideos(searchQuery(song, "instrumental")), song, "instrumental", { maxGap: 0.05, requireDuration: true });
+		for (const found of instrumentals.slice(0, 2)) {
+			try {
+				report("downloading");
+				const path = await deps.downloadAudio(found.candidate, join(deps.cacheDirectory, `${key}.instrumental`));
+				return await keep(key, path, {
+					kind: "built",
+					origin: "youtube-instrumental",
+					mediaUrl: mediaUrlFor(key, "instrumental"),
+					sourceTitle: found.candidate.title,
+					channel: found.candidate.channel,
+					confidence: found.confidence,
+				});
+			} catch (error) {
+				console.error(`Instrumental ${found.candidate.id} could not be downloaded`, error);
+			}
+		}
+		return { status: "unavailable", reason: "no-source" };
+	}
+
+	/** Remembers a finished track on disk so a later session does not repeat the work. */
+	async function keep(key: string, path: string, track: KaraokeTrack): Promise<KaraokeState> {
+		await writeFile(metaPath(key), JSON.stringify({ track, file: path.slice(deps.cacheDirectory.length + 1) } satisfies Meta));
 		return { status: "ready", track };
 	}
 
@@ -113,20 +153,26 @@ const liveDeps = (): KaraokeDeps => ({
 		["--flat-playlist", "--dump-json", "--no-warnings", "--", `ytsearch8:${query}`],
 		{ maxBuffer: 10 * 1024 * 1024, timeout: 30_000 },
 	)).then(({ stdout }) => parseSearchOutput(stdout)),
-	downloadVideo: (candidate, prefix) => transfers.run(`video:${candidate.id}`, async () => {
-		await execute(ytDlpPath, [
-			"--no-playlist", "--no-warnings",
-			// One file with picture and sound together: no ffmpeg needed to merge streams.
-			"--format", "b[ext=mp4][height<=720]/b[height<=720]/b",
-			"--output", `${prefix}.%(ext)s`,
-			"--", candidate.url,
-		], { maxBuffer: 10 * 1024 * 1024, timeout: 300_000 });
-		const directory = prefix.slice(0, prefix.lastIndexOf("/"));
-		const base = prefix.slice(prefix.lastIndexOf("/") + 1);
-		const file = (await readdir(directory)).find(name => name.startsWith(`${base}.`) && !/\.(part|ytdl)$/.test(name));
-		if (!file || !(await stat(join(directory, file))).size) throw new Error("yt-dlp produced no video file");
-		return join(directory, file);
-	}),
+	downloadVideo: (candidate, prefix) => download(candidate, prefix, [
+		// One file with picture and sound together: no ffmpeg needed to merge streams.
+		"--format", "b[ext=mp4][height<=720]/b[height<=720]/b",
+	]),
+	downloadAudio: (candidate, prefix) => download(candidate, prefix, ["--format", "bestaudio/best"]),
+	findLyrics: song => findLyrics(song),
+});
+
+const download = (candidate: VideoCandidate, prefix: string, format: string[]) => transfers.run(`${prefix}:${candidate.id}`, async () => {
+	await execute(ytDlpPath, [
+		"--no-playlist", "--no-warnings",
+		...format,
+		"--output", `${prefix}.%(ext)s`,
+		"--", candidate.url,
+	], { maxBuffer: 10 * 1024 * 1024, timeout: 300_000 });
+	const directory = dirname(prefix);
+	const base = basename(prefix);
+	const file = (await readdir(directory)).find(name => name.startsWith(`${base}.`) && !/\.(part|ytdl)$/.test(name));
+	if (!file || !(await stat(join(directory, file))).size) throw new Error("yt-dlp produced no media file");
+	return join(directory, file);
 });
 
 let resolver: ReturnType<typeof createKaraokeResolver> | undefined;

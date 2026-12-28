@@ -19,7 +19,7 @@ const candidate = (title: string, channel = "Karaoke Version"): VideoCandidate =
 async function setup(overrides: Partial<KaraokeDeps> = {}) {
 	const cacheDirectory = await mkdtemp(join(tmpdir(), "side-a-karaoke-cache-"));
 	directories.push(cacheDirectory);
-	const calls = { searches: [] as string[], downloads: 0 };
+	const calls = { searches: [] as string[], downloads: 0, audioDownloads: 0 };
 	let clock = 0;
 	const deps: KaraokeDeps = {
 		cacheDirectory,
@@ -30,6 +30,12 @@ async function setup(overrides: Partial<KaraokeDeps> = {}) {
 			await writeFile(`${prefix}.mp4`, "video");
 			return `${prefix}.mp4`;
 		},
+		downloadAudio: async (_candidate, prefix) => {
+			calls.audioDownloads += 1;
+			await writeFile(`${prefix}.m4a`, "audio");
+			return `${prefix}.m4a`;
+		},
+		findLyrics: async () => ({ synced: [1, 2, 3, 4].map(time => ({ time, text: `line ${time}` })) }),
 		...overrides,
 	};
 	return { resolver: createKaraokeResolver(deps), calls, cacheDirectory, advance: (ms: number) => { clock += ms; } };
@@ -75,6 +81,8 @@ describe("karaoke resolver", () => {
 			cacheDirectory: first.cacheDirectory,
 			searchVideos: async () => { throw new Error("must not search"); },
 			downloadVideo: async () => { throw new Error("must not download"); },
+			downloadAudio: async () => { throw new Error("must not download"); },
+			findLyrics: async () => null,
 		});
 		expect((await settle(second)).status).toBe("ready");
 	});
@@ -102,6 +110,40 @@ describe("karaoke resolver", () => {
 		broken = false;
 		advance(61_000);
 		expect((await settle(resolver)).status).toBe("ready");
+	});
+
+	describe("building a track when no karaoke video exists", () => {
+		const instrumental = (overrides: Partial<VideoCandidate> = {}): VideoCandidate =>
+			({ ...candidate("Journey - Don't Stop Believin' (Instrumental)", "Some Band"), id: "instrumental1", duration: 251, ...overrides });
+		const searchWith = (...instrumentals: VideoCandidate[]) => async (text: string) => text.endsWith("instrumental") ? instrumentals : [];
+
+		it("pairs a same-length instrumental with timed lyrics", async () => {
+			const { resolver, calls } = await setup({ searchVideos: searchWith(instrumental()) });
+			const state = await settle(resolver);
+			expect(state).toMatchObject({ status: "ready", track: { kind: "built", origin: "youtube-instrumental", mediaUrl: `/api/karaoke-media?id=${karaokeKey(query)}&part=instrumental` } });
+			expect(calls.audioDownloads).toBe(1);
+			expect(await resolver.mediaFile(karaokeKey(query), "instrumental")).toMatch(/\.instrumental\.m4a$/);
+		});
+
+		it("falls back to the instrumental when the karaoke video cannot be downloaded", async () => {
+			const { resolver } = await setup({
+				searchVideos: async text => text.endsWith("instrumental") ? [instrumental()] : [candidate("Journey - Don't Stop Believin' (Karaoke Version)")],
+				downloadVideo: async () => { throw new Error("video unavailable"); },
+			});
+			expect(await settle(resolver)).toMatchObject({ status: "ready", track: { kind: "built" } });
+		});
+
+		it("does not use an instrumental whose length differs, since the lyric timings would drift", async () => {
+			const { resolver, calls } = await setup({ searchVideos: searchWith(instrumental({ duration: 290 })) });
+			expect(await settle(resolver)).toEqual({ status: "unavailable", reason: "no-source" });
+			expect(calls.audioDownloads).toBe(0);
+		});
+
+		it("gives up without searching for an instrumental when the song has no timed lyrics", async () => {
+			const { resolver, calls } = await setup({ searchVideos: searchWith(instrumental()), findLyrics: async () => ({ plain: "words only" }) });
+			expect(await settle(resolver)).toEqual({ status: "unavailable", reason: "no-source" });
+			expect(calls.audioDownloads).toBe(0);
+		});
 	});
 
 	it("only serves known parts of well-formed ids", async () => {

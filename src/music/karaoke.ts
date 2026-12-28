@@ -28,10 +28,10 @@ export const hasSyncedLines = (lyrics: { synced?: readonly LyricLine[] } | null 
 	(lyrics?.synced?.filter((line) => line.text.trim()).length ?? 0) >= 4;
 
 /** What the resolver is doing while a karaoke track is being prepared. */
-export type KaraokeStep = "searching" | "downloading";
+export type KaraokeStep = "searching" | "downloading" | "lyrics" | "instrumental";
 
 /** Where the sung-along audio came from, best source first. */
-export type KaraokeOrigin = "youtube-karaoke";
+export type KaraokeOrigin = "youtube-karaoke" | "youtube-instrumental";
 
 export type KaraokeTrack = {
 	/** `video` carries its own on-screen lyrics; `built` is audio to sing over with our own lyrics. */

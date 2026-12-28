@@ -36,6 +36,16 @@ const normalize = (value: string) =>
 
 const containsPhrase = (haystack: string, phrase: string) => Boolean(phrase) && ` ${haystack} `.includes(` ${phrase} `);
 
+/**
+ * Like `containsPhrase`, but a long final word may continue ("Believin'" is
+ * uploaded as "Believing"): uploaders spell dropped letters their own way.
+ */
+const containsTitle = (haystack: string, phrase: string) => {
+	if (containsPhrase(haystack, phrase)) return true;
+	const last = phrase.split(" ").at(-1) ?? "";
+	return last.length >= 6 && ` ${haystack}`.includes(` ${phrase}`);
+};
+
 /** The title without a trailing "(feat. …)" or "(Remastered …)" decoration, which karaoke uploads usually drop. */
 const coreTitle = (title: string) => normalize(title.replace(/[([][^)\]]*[)\]]/g, " ").replace(/\s[-–]\s.*$/, ""));
 
@@ -44,11 +54,18 @@ const coreTitle = (title: string) => normalize(title.replace(/[([][^)\]]*[)\]]/g
  * from 0 (not it) to 1. Every rule exists because a real search returns covers,
  * live takes, tutorials and other songs with the same title.
  */
-export function scoreCandidate(candidate: VideoCandidate, song: SongInfo, kind: CandidateKind): number {
+export type ScoreOptions = {
+	/** The furthest a video's length may be from the song's, as a fraction of it. */
+	maxGap?: number;
+	/** Reject candidates whose length cannot be compared. */
+	requireDuration?: boolean;
+};
+
+export function scoreCandidate(candidate: VideoCandidate, song: SongInfo, kind: CandidateKind, { maxGap = 0.25, requireDuration = false }: ScoreOptions = {}): number {
 	const title = normalize(candidate.title);
 	const channel = normalize(candidate.channel);
 	const wanted = coreTitle(song.title);
-	if (!wanted || !containsPhrase(title, wanted)) return 0;
+	if (!wanted || !containsTitle(title, wanted)) return 0;
 
 	const trusted = TRUSTED_CHANNELS.some((name) => channel.includes(name));
 	const hasKind = KIND_WORDS[kind].test(title) || (kind === "karaoke" && trusted);
@@ -67,25 +84,33 @@ export function scoreCandidate(candidate: VideoCandidate, song: SongInfo, kind: 
 
 	if (song.duration && candidate.duration) {
 		const gap = Math.abs(candidate.duration - song.duration) / song.duration;
-		if (gap > 0.25) return 0;
+		if (gap > maxGap) return 0;
 		score += gap <= 0.05 ? 0.25 : gap <= 0.12 ? 0.1 : -0.1;
-	}
+	} else if (requireDuration) return 0;
 	return Math.max(0, Math.min(1, Number(score.toFixed(2))));
 }
 
-/** The best believable candidate, or undefined when none clears the confidence bar. */
-export function pickBest(
+/** Every believable candidate, most confident first. */
+export function rankCandidates(
 	candidates: readonly VideoCandidate[],
 	song: SongInfo,
 	kind: CandidateKind,
-	minimum = MIN_CONFIDENCE,
-): { candidate: VideoCandidate; confidence: number } | undefined {
-	const ranked = candidates
-		.map((candidate) => ({ candidate, confidence: scoreCandidate(candidate, song, kind) }))
+	options: ScoreOptions & { minimum?: number } = {},
+): Array<{ candidate: VideoCandidate; confidence: number }> {
+	const { minimum = MIN_CONFIDENCE, ...scoring } = options;
+	return candidates
+		.map((candidate) => ({ candidate, confidence: scoreCandidate(candidate, song, kind, scoring) }))
 		.filter((entry) => entry.confidence >= minimum)
 		.sort((a, b) => b.confidence - a.confidence);
-	return ranked[0];
 }
+
+/** The best believable candidate, or undefined when none clears the confidence bar. */
+export const pickBest = (
+	candidates: readonly VideoCandidate[],
+	song: SongInfo,
+	kind: CandidateKind,
+	options: ScoreOptions & { minimum?: number } = {},
+) => rankCandidates(candidates, song, kind, options)[0];
 
 export const searchQuery = (song: SongInfo, kind: CandidateKind) =>
 	`${song.artist} ${song.title} ${kind === "karaoke" ? "karaoke" : "instrumental"}`.replace(/\s+/g, " ").trim();
