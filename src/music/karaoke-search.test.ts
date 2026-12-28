@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSearchOutput, pickBest, scoreCandidate, searchQuery, type VideoCandidate } from "./karaoke-search";
+import { assessCandidate, listVersions, parseSearchOutput, pickBest, rankCandidates, scoreCandidate, searchQuery, type VideoCandidate } from "./karaoke-search";
 
 const song = { title: "Don't Stop Believin'", artist: "Journey", duration: 251 };
 const video = (title: string, overrides: Partial<VideoCandidate> = {}): VideoCandidate => ({
@@ -111,5 +111,62 @@ describe("a real search result page", () => {
 		expect(scoreCandidate(candidates[3], song, "karaoke")).toBe(0);
 		expect(pickBest(candidates, song, "karaoke")?.candidate.channel).toMatch(/Sing King|KaraFun/);
 		expect(candidates.slice(0, 3).every((candidate) => scoreCandidate(candidate, song, "karaoke") >= 0.7)).toBe(true);
+	});
+});
+
+describe("re-arranged karaoke is not the original", () => {
+	// Captured from `ytsearch10:Elvis Presley Can't Help Falling in Love karaoke`.
+	const falling = { title: "Can't Help Falling in Love", artist: "Elvis Presley", duration: 180 };
+	const rows: Array<[string, number, number, string, string]> = [
+		["gd4mB-zUcO8", 214, 100476132, "Sing King", "Elvis Presley - Can't Help Falling In Love (Karaoke Version)"],
+		["9rSgAeKmGRc", 181, 1485005, "RLucra Music", "Can't Help Falling In Love - (HD Karaoke) (Original Version!) Elvis Presley"],
+		["PhsWc7F8VrA", 179, 242014, "VL", "Can't Help Falling In Love - Elvis Presley [KARAOKE with Backup Vocals in HQ]"],
+		["Js6zYy77TnU", 188, 448454, "Zoom Karaoke Official", "Elvis Presley - Can't Help Falling In Love (Karaoke Version)"],
+		["QYij7Pdg8XY", 198, 481815, "Sing2Piano | Piano Karaoke Instrumentals", "Elvis Presley - Can't Help Falling In Love (Karaoke Piano)"],
+		["WiYcGbqwJSA", 178, 305811, "KaraFun Karaoke", "Can't Help Falling in Love - Elvis Presley (Blue Hawaii) | Karaoke Version | KaraFun"],
+		["gmzJKb2rf4E", 196, 2490917, "KeysBeat Karaoke", "Elvis Presley - Can't Help Falling in Love (Karaoke Piano with Upright Bass)"],
+		["etsTthXDLZI", 182, 1506537, "karaoke SESH", "Elvis Presley - Can't Help Falling In Love (Karaoke)"],
+		["8W68XlK9Ac0", 294, 673509, "Kopa Kopi Karaoke", "CAN'T HELP FALLING IN LOVE \u2013 Elvis Presley | Smooth Jazz Karaoke \ud83c\udfb7\ud83d\udc9b"],
+		["MqazV4hbu8E", 183, 76606568, "7clouds", "Elvis Presley - Can't Help Falling in Love (Lyrics)"],
+	];
+	const candidates = parseSearchOutput(rows.map(([id, duration, view_count, channel, title]) => JSON.stringify({ id, duration, view_count, channel, title })).join("\n"));
+	const byId = (id: string) => candidates.find((candidate) => candidate.id === id)!;
+
+	it("rules out piano, jazz and other re-arrangements, and says why", () => {
+		expect(assessCandidate(byId("QYij7Pdg8XY"), falling, "karaoke")).toMatchObject({ confidence: 0, excluded: "piano" });
+		expect(assessCandidate(byId("gmzJKb2rf4E"), falling, "karaoke")).toMatchObject({ confidence: 0, excluded: "piano" });
+		expect(assessCandidate(byId("8W68XlK9Ac0"), falling, "karaoke")).toMatchObject({ confidence: 0, excluded: "genre" });
+		expect(assessCandidate(byId("MqazV4hbu8E"), falling, "karaoke").relevant).toBe(false);
+	});
+
+	it("only ever picks a studio recreation of the original", () => {
+		const ranked = rankCandidates(candidates, falling, "karaoke").map((entry) => entry.candidate.id);
+		expect(ranked).not.toContain("QYij7Pdg8XY");
+		expect(ranked).not.toContain("gmzJKb2rf4E");
+		expect(ranked).not.toContain("8W68XlK9Ac0");
+		expect(ranked.length).toBeGreaterThanOrEqual(5);
+	});
+
+	it("keeps the excluded versions in the list for a person to choose, after the believable ones", () => {
+		const versions = listVersions(candidates, falling);
+		const firstExcluded = versions.findIndex((version) => version.excluded);
+		expect(firstExcluded).toBeGreaterThan(0);
+		expect(versions.slice(0, firstExcluded).every((version) => !version.excluded && version.confidence >= 0.7)).toBe(true);
+		expect(versions.slice(firstExcluded).map((version) => version.excluded)).toEqual(expect.arrayContaining(["piano", "genre"]));
+		expect(versions.map((version) => version.candidate.id)).not.toContain("MqazV4hbu8E");
+	});
+
+	it("gives an equally convincing upload an order, favouring one that says it is the original", () => {
+		const plain = { ...byId("etsTthXDLZI"), id: "plainplain1", channel: "Someone", duration: 181, views: undefined };
+		const marked = { ...byId("etsTthXDLZI"), id: "markedmark1", channel: "Someone", duration: 181, views: undefined, title: "Elvis Presley - Can't Help Falling In Love (Karaoke) (Original Key)" };
+		expect(rankCandidates([plain, marked], falling, "karaoke")[0].candidate.id).toBe("markedmark1");
+	});
+
+	it("excludes transposed backing tracks but not a song whose own title says so", () => {
+		const transposed = { ...byId("etsTthXDLZI"), title: "Elvis Presley - Can't Help Falling In Love (Karaoke) Lower Key" };
+		expect(assessCandidate(transposed, falling, "karaoke").excluded).toBe("key");
+		expect(assessCandidate({ ...transposed, title: "Elvis Presley - Can't Help Falling In Love (Karaoke) -2 semitones" }, falling, "karaoke").excluded).toBe("key");
+		const piano = { title: "Piano Man", artist: "Billy Joel", duration: 340 };
+		expect(scoreCandidate({ ...byId("etsTthXDLZI"), title: "Billy Joel - Piano Man (Karaoke Version)", channel: "Sing King", duration: 340 }, piano, "karaoke")).toBeGreaterThanOrEqual(0.7);
 	});
 });
