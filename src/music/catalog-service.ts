@@ -2,7 +2,9 @@ import { join } from "node:path";
 import { fetchCatalogFromProviders, effectiveCatalogQueries, type ServerCatalogConfig } from "./catalog-server";
 import { openCatalogStore, type CatalogStore } from "./catalog-store";
 import type { Song } from "./domain";
+import { pendingKaraokeCount, scanKaraokeEligibility } from "./karaoke-eligibility";
 import { createCatalogLookup, enrichLocalSongs, pendingCount } from "./local-enrichment";
+import { findLyrics } from "./lyrics-server";
 import { knownLocalIds, scanLocalSongs } from "./local-server";
 
 const databasePath = () => process.env.SIDE_A_CATALOG_DB || join(process.cwd(), ".data", "catalog.sqlite3");
@@ -11,6 +13,8 @@ let storePromise: Promise<CatalogStore> | undefined;
 let refreshPromise: Promise<CatalogRefresh> | undefined;
 let enrichmentRun: Promise<void> | undefined;
 let enrichmentRetry: ReturnType<typeof setTimeout> | undefined;
+let karaokeRun: Promise<void> | undefined;
+let karaokeRetry: ReturnType<typeof setTimeout> | undefined;
 const store = () => {
   if (!storePromise) {
     storePromise = openCatalogStore(databasePath()).catch(error => {
@@ -28,6 +32,8 @@ export type CatalogRefresh = {
   updated: number;
   /** Local songs still waiting for their catalog details. */
   pending: number;
+  /** Online songs not yet checked for karaoke support. */
+  karaokePending: number;
   error?: string;
 };
 
@@ -61,6 +67,22 @@ function startLocalEnrichment(repository: CatalogStore) {
   }).finally(() => { enrichmentRun = undefined; });
 }
 
+/** Works out in the background which online songs can be sung; the karaoke list fills in as it goes. */
+function startKaraokeScan(repository: CatalogStore) {
+  if (karaokeRun) return;
+  clearTimeout(karaokeRetry);
+  karaokeRun = scanKaraokeEligibility(repository, query => findLyrics(query), {
+    onError: error => console.error("Karaoke eligibility check paused", error),
+  }).then(({ failed }) => {
+    if (failed) {
+      karaokeRetry = setTimeout(() => startKaraokeScan(repository), ENRICHMENT_RETRY_DELAY_MS);
+      karaokeRetry.unref?.();
+    }
+  }).catch(error => {
+    console.error("Karaoke eligibility check failed", error);
+  }).finally(() => { karaokeRun = undefined; });
+}
+
 /** Scans the configured folder, drops songs whose files are gone, and starts the lookup pass. */
 async function syncLocalSongs(repository: CatalogStore) {
   try {
@@ -75,6 +97,7 @@ async function syncLocalSongs(repository: CatalogStore) {
 }
 
 const pending = (repository: CatalogStore) => pendingCount(repository, knownLocalIds());
+const karaokePending = (repository: CatalogStore) => pendingKaraokeCount(repository);
 
 export async function refreshPersistentCatalog(config: ServerCatalogConfig): Promise<CatalogRefresh> {
   if (refreshPromise) return refreshPromise;
@@ -88,17 +111,20 @@ export async function refreshPersistentCatalog(config: ServerCatalogConfig): Pro
       const changes = repository.upsertSongs(fetched);
       repository.setCursor(cursor + queries.length);
       await repository.save();
-      return { songs: repository.listSongs(), fetched: fetched.length, ...changes, pending: pending(repository) };
+      startKaraokeScan(repository);
+      return { songs: repository.listSongs(), fetched: fetched.length, ...changes, pending: pending(repository), karaokePending: karaokePending(repository) };
     } catch (error) {
       await repository.save();
       const songs = repository.listSongs();
       if (!songs.length) throw error;
+      startKaraokeScan(repository);
       return {
         songs,
         fetched: 0,
         inserted: 0,
         updated: 0,
         pending: pending(repository),
+        karaokePending: karaokePending(repository),
         error: error instanceof Error ? error.message : "Catalog refresh failed",
       };
     }
@@ -107,7 +133,8 @@ export async function refreshPersistentCatalog(config: ServerCatalogConfig): Pro
 }
 
 /** The saved library as it is now, without contacting any provider. */
-export async function getPersistentLibrary(): Promise<{ songs: Song[]; pending: number }> {
+export async function getPersistentLibrary(): Promise<{ songs: Song[]; pending: number; karaokePending: number }> {
   const repository = await store();
-  return { songs: repository.listSongs(), pending: pending(repository) };
+  startKaraokeScan(repository);
+  return { songs: repository.listSongs(), pending: pending(repository), karaokePending: karaokePending(repository) };
 }

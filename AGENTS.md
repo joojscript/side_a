@@ -12,6 +12,8 @@ Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the
 - `src/pages/api/catalog.ts` is the server route for remote catalog searches.
 - `src/music/catalog-server.ts` calls iTunes and MusicBrainz from the Node runtime.
 - `src/music/catalog.ts` is the browser client for the catalog route.
+- `src/music/karaoke-eligibility.ts` decides which online songs appear in the karaoke list: those with timed lyrics on LRCLIB, checked in the background and stored in the catalog database.
+- `src/music/karaoke-server.ts` prepares a song's karaoke track (`/api/karaoke`, polled by the cabinet; files served by `/api/karaoke-media`). It tries, in order: a YouTube karaoke video (`karaoke-search.ts` scores the search results), a YouTube instrumental of the same length plus timed lyrics, then vocals removed from the song itself with Demucs (`karaoke-separate.ts`, only when `demucs` and `ffmpeg` are installed; `SIDE_A_DEMUCS` and `SIDE_A_DEMUCS_DEVICE` configure it).
 - `electron/` contains the Capacitor Electron desktop project.
 
 ## Internationalization

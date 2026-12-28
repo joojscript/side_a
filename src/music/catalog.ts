@@ -14,10 +14,12 @@ export type CatalogResult = {
 	updated: number;
 	/** Local songs still waiting for their catalog details. */
 	pending: number;
+	/** Online songs not yet checked for karaoke support. */
+	karaokePending: number;
 	error?: string;
 };
 
-export type LibraryResult = { songs: Song[]; pending: number };
+export type LibraryResult = { songs: Song[]; pending: number; karaokePending: number };
 
 /** The saved library, without asking any provider for new songs. */
 export async function loadLibrary(): Promise<LibraryResult> {

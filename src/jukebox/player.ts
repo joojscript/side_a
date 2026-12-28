@@ -5,6 +5,7 @@ import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog, loadLibrary } from '../music/catalog'
 import { activeLyricIndex, loadLyrics, type Lyrics } from '../music/lyrics'
+import { loadKaraokeState, type KaraokeState } from '../music/karaoke'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
@@ -30,8 +31,17 @@ export function connect(config: SideAConfig = defaultConfig) {
   const queues: [Song[], Song[]] = [[], []]
   const librarySongs: Song[] = []
   let catalogLoading = true
+  // Online songs still being checked for karaoke support; the karaoke list fills in as they finish.
+  let karaokePending = 0
   const localUrls = new Set<string>()
-  const audio = new BrowserAudioPlayer()
+  // One <video> carries every track: karaoke videos show on the stage, and for
+  // plain audio the stage stays hidden while the same element keeps playing.
+  const stage = get('karaoke-stage')
+  const mediaElement = document.createElement('video')
+  mediaElement.playsInline = true
+  stage.append(mediaElement)
+  const audio = new BrowserAudioPlayer(mediaElement)
+  let karaokeVideo = false
   let importInProgress = false
   let karaoke = config.defaultMode === 'karaoke' && config.karaokeEnabled
   let view: View = 'library'
@@ -106,7 +116,43 @@ export function connect(config: SideAConfig = defaultConfig) {
   // Only the songs about to play are fetched, in play order, so the nearest one
   // is never stuck behind a long queue. Anything later joins as the queue moves.
   function preloadQueue() {
-    queue().slice(0, config.preloadAhead).forEach(song => { void preloadAudio(song) })
+    queue().slice(0, config.preloadAhead).forEach(song => { if (karaoke) warmKaraoke(song); else void preloadAudio(song) })
+  }
+
+  // Karaoke tracks are prepared by the server in the background; asking again
+  // just reads how far along it is.
+  const karaokeRequested = new Set<string>()
+  const KARAOKE_POLL_MS = 1500
+  const KARAOKE_GIVE_UP_MS = 20 * 60_000
+  type KaraokeMedia = { media: Song; video: boolean }
+
+  /** Only starts the server preparing a queued song's karaoke track, once per song. */
+  function warmKaraoke(song: Song) {
+    if (karaokeRequested.has(song.id)) return
+    karaokeRequested.add(song.id)
+    void loadKaraokeState({ title: song.title, artist: song.artist, album: song.album, duration: song.duration }).catch(() => karaokeRequested.delete(song.id))
+  }
+
+  /**
+   * Waits for the song's karaoke track and resolves to a playable copy of the
+   * song pointing at it, or undefined when none can be made (or `cancelled`).
+   */
+  async function prepareKaraoke(song: Song, cancelled: () => boolean): Promise<KaraokeMedia | undefined> {
+    const query = { title: song.title, artist: song.artist, album: song.album, duration: song.duration }
+    const started = Date.now()
+    let announced = ''
+    for (;;) {
+      let state: KaraokeState
+      try { state = await loadKaraokeState(query) } catch { return undefined }
+      if (cancelled()) return undefined
+      if (state.status === 'ready') return { media: { ...song, audioUrl: state.track.mediaUrl }, video: state.track.kind === 'video' }
+      if (state.status === 'unavailable' || Date.now() - started > KARAOKE_GIVE_UP_MS) return undefined
+      if (announced !== state.step) {
+        announced = state.step
+        announce(t('status.karaokePreparing', { title: song.title, step: t(`karaoke.step.${state.step}`) }), t('status.karaokePreparingShort'))
+      }
+      await new Promise(resolve => setTimeout(resolve, KARAOKE_POLL_MS))
+    }
   }
 
   async function resolveAudio(song: Song): Promise<Song | undefined> {
@@ -261,9 +307,14 @@ export function connect(config: SideAConfig = defaultConfig) {
       heading = isQueue ? t('queue.title') : (karaoke ? t('library.karaokeTitle') : t('library.title'))
       kicker = isQueue ? t('queue.kicker') : (karaoke ? t('library.karaokeKicker') : t('library.kicker'))
       count = t('library.tracks', { count: String(tracks.length).padStart(2, '0') })
+      const checkingKaraoke = karaoke && !isQueue && karaokePending > 0
       const emptyMessage = isQueue
         ? `<div class="empty-screen">${icon('queue')}<strong>${t('queue.emptyTitle')}</strong><span>${t('queue.emptyBody')}</span></div>`
-        : `<div class="empty-screen">${icon('record')}<strong>${t('library.emptyTitle')}</strong><span>${t('library.emptyBody')}</span></div>`
+        : checkingKaraoke
+          ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.karaokeCheckingTitle')}</strong><span>${t('library.karaokeCheckingBody')}</span></div>`
+          : karaoke
+            ? `<div class="empty-screen">${icon('mic')}<strong>${t('library.karaokeEmptyTitle')}</strong><span>${t('library.karaokeEmptyBody')}</span></div>`
+            : `<div class="empty-screen">${icon('record')}<strong>${t('library.emptyTitle')}</strong><span>${t('library.emptyBody')}</span></div>`
       body.innerHTML = catalogLoading && !tracks.length ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.loadingTitle')}</strong><span>${t('library.loadingBody')}</span></div>` : tracks.length ? `
         <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
         ${(isQueue ? tracks.map(song => ({ song, heading: undefined })) : groupedLibrarySongs(tracks, grouping, locale, t)).map(({ song, heading }, i) => songRow(song, i, i === index,
@@ -306,6 +357,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       if (!result && track) drawLyrics()
     }
 
+    get('selection-body').closest('.selection')!.classList.toggle('has-stage', karaokeVideo && karaoke && view === 'playing' && !result && Boolean(playback))
     get('mode').innerHTML = `<span class="lamp"></span> ${karaoke ? t('mode.karaoke') : t('mode.jukebox')}`
     get('mode').closest('.machine')!.classList.toggle('karaoke', karaoke)
     get('view-title').textContent = heading
@@ -349,6 +401,12 @@ export function connect(config: SideAConfig = defaultConfig) {
       const queuedTrack = queue()[0]
       const track = queuedTrack ?? selectedSong()
       if (!track) return
+      if (karaoke) {
+        // Karaoke tracks are prepared on the server, so playback starts when they are ready.
+        if (queuedTrack) queue().shift()
+        if (view === 'queue') index = Math.min(index, Math.max(0, queue().length - 1))
+        return startTrack(track)
+      }
       announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
       if (!track.audioUrl || ((track.source === 'remote' || track.source === 'demo') && !playableSongs.has(track.id))) {
         announce(t('status.preparing', { title: track.title }), t('status.preparingShort'))
@@ -413,11 +471,21 @@ export function connect(config: SideAConfig = defaultConfig) {
     playback = { track, elapsed: 0, state: 'stopped' }
     announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
     draw()
-    const ready = await resolveAudio(track)
+    let ready: Song | undefined
+    karaokeVideo = false
+    if (karaoke) {
+      loadingTrack = track
+      drawPlayer()
+      const prepared = await prepareKaraoke(track, () => playback?.track !== track).finally(() => {
+        if (loadingTrack === track) loadingTrack = undefined
+      })
+      if (prepared) { ready = prepared.media; karaokeVideo = prepared.video }
+    } else ready = await resolveAudio(track)
     if (playback?.track !== track) return
     if (!ready) {
       playback = undefined
-      announce(t('status.noPlayable', { title: track.title }), t('status.playbackFailed'))
+      karaokeVideo = false
+      announce(t(karaoke ? 'status.karaokeUnavailable' : 'status.noPlayable', { title: track.title }), t('status.playbackFailed'))
       draw()
       return
     }
@@ -611,7 +679,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   // Catalog details for local songs (cover, genre, year, artist) arrive in the
   // background. Songs are updated in place so queue entries, history and the
   // current selection keep pointing at the same objects.
-  const detailFields = ['artist', 'album', 'year', 'genre', 'artworkUrl', 'metadataStatus'] as const
+  const detailFields = ['artist', 'album', 'year', 'genre', 'artworkUrl', 'metadataStatus', 'karaoke'] as const
   function mergeLibrarySong(incoming: Song): 'added' | 'updated' | 'same' {
     const existing = librarySongs.find(song => song.id === incoming.id)
     if (!existing) { librarySongs.push(incoming); return 'added' }
@@ -635,6 +703,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     const tick = async () => {
       try {
         const latest = await loadLibrary()
+        karaokePending = latest.karaokePending
         const selected = selectedSong()
         const changed = latest.songs.map(mergeLibrarySong).some(outcome => outcome !== 'same')
         if (changed) {
@@ -643,9 +712,11 @@ export function connect(config: SideAConfig = defaultConfig) {
           if (view === 'library') index = libraryIndex
           draw()
         }
-        stalled = latest.pending < last ? 0 : stalled + 1
-        last = latest.pending
-        if (latest.pending === 0) {
+        const outstanding = latest.pending + latest.karaokePending
+        stalled = outstanding < last ? 0 : stalled + 1
+        last = outstanding
+        if (outstanding === 0) {
+          if (!changed && karaoke) draw()
           announce(t('status.enrichDone'), t('status.enrichDoneShort'))
           return
         }
@@ -676,7 +747,8 @@ export function connect(config: SideAConfig = defaultConfig) {
       })
       const refresh = result.error ? t('status.savedUnavailable') : t('status.discovered', { count: result.inserted, songs: t(result.inserted === 1 ? 'status.song' : 'status.songs') })
       announce(t('status.catalogReady', { count: librarySongs.length, refresh }), t('status.songsReady'))
-      watchEnrichment(result.pending)
+      karaokePending = result.karaokePending
+      watchEnrichment(result.pending + result.karaokePending)
     } catch {
       announce(t('status.catalogFailed'), t('status.catalogUnavailable'))
     } finally {
@@ -729,6 +801,10 @@ export function connect(config: SideAConfig = defaultConfig) {
       announce(t('library.group.changed', { group: groupingLabel(grouping, t) }))
     } else if (key === 'k') {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
+      // The current song is put back in line, so its sound must not play on without it.
+      audio.stop()
+      karaokeVideo = false
+      buffering = false
       preloadQueue()
       karaoke = !karaoke
       playback = undefined

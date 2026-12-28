@@ -24,6 +24,11 @@ const schema = `
     first_seen_at INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS karaoke_status (
+    song_id TEXT PRIMARY KEY,
+    capable INTEGER NOT NULL,
+    checked_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -73,11 +78,16 @@ export type CatalogStore = {
   applyEnrichment(id: string, details: LocalEnrichment | undefined, at?: number): void;
   /** Removes local songs that are not in `keepIds` (their files are gone). Returns how many. */
   pruneLocalSongs(keepIds: ReadonlySet<string>): number;
+  /** Online songs whose karaoke eligibility was never checked, or found lacking long enough ago to retry. */
+  pendingKaraoke(retryBefore: number): PendingKaraokeSong[];
+  /** Records whether a song can be sung (it has synced lyrics to build a karaoke track from). */
+  setKaraokeCapable(id: string, capable: boolean, at?: number): void;
   save(): Promise<void>;
   close(): void;
 };
 
 export type PendingLocalSong = { id: string; title: string; artist: string };
+export type PendingKaraokeSong = { id: string; title: string; artist: string; album?: string; duration: number };
 
 /** Details a catalog match can add to a local song. Existing values are never replaced. */
 export type LocalEnrichment = {
@@ -109,8 +119,10 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
 
   const listSongs = (): Song[] => {
     const statement = database.prepare(`
-      SELECT id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, metadata_status, karaoke, art
-      FROM songs ORDER BY first_seen_at, rowid
+      SELECT songs.id AS id, title, artist, album, year, genre, duration, artwork_url, source, file_name, file_size, mime_type, metadata_status,
+        CASE WHEN source = 'remote' THEN COALESCE(karaoke_status.capable, 0) ELSE karaoke END AS karaoke, art
+      FROM songs LEFT JOIN karaoke_status ON karaoke_status.song_id = songs.id
+      ORDER BY first_seen_at, songs.rowid
     `);
     const songs: Song[] = [];
     while (statement.step()) {
@@ -236,6 +248,27 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     return stale.length;
   };
 
+  const pendingKaraoke = (retryBefore: number): PendingKaraokeSong[] => {
+    const statement = database.prepare(`
+      SELECT songs.id AS id, title, artist, album, duration FROM songs
+      LEFT JOIN karaoke_status ON karaoke_status.song_id = songs.id
+      WHERE source = 'remote' AND (karaoke_status.song_id IS NULL OR (karaoke_status.capable = 0 AND karaoke_status.checked_at < ?))
+      ORDER BY first_seen_at, songs.rowid
+    `);
+    statement.bind([retryBefore]);
+    const rows: PendingKaraokeSong[] = [];
+    while (statement.step()) {
+      const row = statement.getAsObject() as Record<string, string | number | null>;
+      rows.push({ id: String(row.id), title: String(row.title), artist: String(row.artist), album: row.album == null ? undefined : String(row.album), duration: Number(row.duration) });
+    }
+    statement.free();
+    return rows;
+  };
+
+  const setKaraokeCapable = (id: string, capable: boolean, at = Date.now()) => {
+    database.run("INSERT OR REPLACE INTO karaoke_status (song_id, capable, checked_at) VALUES (?, ?, ?)", [id, capable ? 1 : 0, at]);
+  };
+
   // The enrichment worker and a catalog refresh can both save; writing the same
   // temporary file concurrently would make one rename fail, so saves queue up.
   let saving: Promise<void> = Promise.resolve();
@@ -252,6 +285,8 @@ export async function openCatalogStore(path: string): Promise<CatalogStore> {
     pendingLocal,
     applyEnrichment,
     pruneLocalSongs,
+    pendingKaraoke,
+    setKaraokeCapable,
     getCursor() {
       const result = database.exec("SELECT value FROM state WHERE key = 'discovery_cursor'");
       return Number(result[0]?.values[0]?.[0] ?? 0) || 0;
