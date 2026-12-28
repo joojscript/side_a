@@ -39,10 +39,11 @@ export const songRow = (song: Song, index: number, selected: boolean, queued = 0
 const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${symbol}</kbd><span>${label}</span></div>`
 export const hints = (mode: boolean, view: string, multipleNetworks = false, grouping = 'A–Z', t: Translate = createTranslator('en-US').t) => {
   if (view === 'remote') return (multipleNetworks ? key('← →', t('hint.address')) : '') + key('R', t('hint.newCode')) + key('Esc', t('hint.back'))
+  if (view === 'versions') return key('↑ ↓', t('hint.browse')) + key('↵', t('hint.useVersion')) + key('Esc', t('hint.back'))
   if (view === 'scores') return key('↑ ↓', t('hint.browse')) + key('← →', t('hint.scope')) + key('Esc', t('hint.back'))
   if (view === 'queue') return key('↑ ↓', t('hint.browse')) + key('Del', t('hint.remove')) + key('Space', t('hint.playPause')) + key('Esc', t('hint.back'))
-  if (view === 'playing') return key('Space', t('hint.playPause')) + key('X', t('hint.stop')) + (mode ? key('D', t('hint.demoResult')) : '') + key('Esc', t('hint.back'))
-  return key('↑ ↓', t('hint.browse')) + key('G', t('hint.group', { group: grouping })) + key('↵', t('hint.addQueue')) + key('Space', t('hint.playPause')) + key('X', t('hint.stop'))
+  if (view === 'playing') return key('Space', t('hint.playPause')) + key('X', t('hint.stop')) + (mode ? key('V', t('hint.versions')) + key('D', t('hint.demoResult')) : '') + key('Esc', t('hint.back'))
+  return key('↑ ↓', t('hint.browse')) + key('G', t('hint.group', { group: grouping })) + key('↵', t('hint.addQueue')) + key('Space', t('hint.playPause')) + key('X', t('hint.stop')) + (mode ? key('V', t('hint.versions')) : '')
 }
 
 export const cabinet = (config: SideAConfig = defaultConfig) => {

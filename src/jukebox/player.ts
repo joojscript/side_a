@@ -5,14 +5,14 @@ import { importSongs } from '../music/library'
 import { MusicBrainzEnricher } from '../music/remote'
 import { loadCatalog, loadLibrary } from '../music/catalog'
 import { activeLyricIndex, loadLyrics, type Lyrics } from '../music/lyrics'
-import { loadKaraokeState, type KaraokeState } from '../music/karaoke'
+import { chooseKaraokeVersion, loadKaraokeState, loadKaraokeVersions, type KaraokeState, type KaraokeVersion } from '../music/karaoke'
 import { defaultConfig, type SideAConfig } from './config'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
 import { groupedLibrarySongs, groupingLabel, libraryGroupings, sortLibrarySongs, type LibraryGrouping } from './grouping'
 import { createTranslator } from '../i18n'
 
-type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores'
+type View = 'library' | 'queue' | 'playing' | 'remote' | 'scores' | 'versions'
 type Score = { song: Song; points: number; date: Date; judges?: number }
 type Playback = { track: Song; elapsed: number; state: 'playing' | 'paused' | 'stopped' }
 const exampleDate = (daysAgo: number) => {
@@ -191,6 +191,51 @@ export function connect(config: SideAConfig = defaultConfig) {
     return request
   }
 
+  // Picking another karaoke version of a song (for example, the original
+  // arrangement instead of a piano one). The first row always means "automatic".
+  type VersionsState = { song: Song; status: 'loading' | 'ready' | 'failed'; versions: KaraokeVersion[]; chosen?: string; back: View }
+  let versionsState: VersionsState | undefined
+  const versionRows = () => versionsState?.status === 'ready' ? versionsState.versions.length + 1 : 0
+  const excludedLabel = (tag: string) => t(({
+    piano: 'versions.excluded.piano', acoustic: 'versions.excluded.arrangement', instrument: 'versions.excluded.arrangement',
+    orchestral: 'versions.excluded.arrangement', genre: 'versions.excluded.arrangement', acapella: 'versions.excluded.arrangement',
+    key: 'versions.excluded.key', cover: 'versions.excluded.cover', tribute: 'versions.excluded.cover', live: 'versions.excluded.live',
+  } as Record<string, 'versions.excluded.piano' | 'versions.excluded.arrangement' | 'versions.excluded.key' | 'versions.excluded.cover' | 'versions.excluded.live'>)[tag] ?? 'versions.excluded.other')
+
+  function openVersions() {
+    const song = view === 'playing' ? playback?.track : view === 'library' ? selectedSong() : undefined
+    if (!karaoke || !song) return
+    const current: VersionsState = versionsState = { song, status: 'loading', versions: [], back: view }
+    const query = { title: song.title, artist: song.artist, album: song.album, duration: song.duration }
+    loadKaraokeVersions(query)
+      .then(found => {
+        current.versions = found.versions
+        current.chosen = found.chosen
+        current.status = 'ready'
+        if (versionsState === current && view === 'versions') index = found.chosen ? Math.max(0, found.versions.findIndex(version => version.id === found.chosen) + 1) : 0
+      }, () => { current.status = 'failed' })
+      .finally(() => { if (versionsState === current && view === 'versions') draw(true) })
+    open('versions')
+  }
+
+  async function chooseVersion() {
+    const current = versionsState
+    if (!current || current.status !== 'ready') return
+    const picked = index === 0 ? undefined : current.versions[index - 1]
+    const song = current.song
+    try {
+      await chooseKaraokeVersion({ title: song.title, artist: song.artist, album: song.album, duration: song.duration }, picked?.id)
+    } catch {
+      announce(t('versions.failed'))
+      return
+    }
+    current.chosen = picked?.id
+    announce(t(picked ? 'versions.chosen' : 'versions.automaticChosen', { title: song.title }))
+    open(current.back)
+    // The song on stage is replaced by the new version, from the start.
+    if (playback?.track === song) void startTrack(song, { record: false })
+  }
+
   // Lyrics are looked up once per song and only while the Now playing screen is
   // open. `lyricsState` is what the screen currently shows for the playing track.
   type LyricsState = { track: Song; lyrics?: Lyrics | null; failed?: boolean }
@@ -331,6 +376,27 @@ export function connect(config: SideAConfig = defaultConfig) {
       const markup = remotePanel({ pairing, selected: networkIndex, remotes }, t)
       if (markup !== remoteMarkup) body.innerHTML = markup
       remoteMarkup = markup
+    } else if (view === 'versions') {
+      const state = versionsState
+      heading = t('versions.title')
+      kicker = t('versions.kicker')
+      count = state?.status === 'ready' ? t('versions.count', { count: String(state.versions.length).padStart(2, '0') }) : ''
+      if (!state || state.status === 'loading') body.innerHTML = `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('versions.loadingTitle')}</strong><span>${t('versions.loadingBody')}</span></div>`
+      else if (state.status === 'failed') body.innerHTML = `<div class="empty-screen"><strong>${t('versions.failedTitle')}</strong><span>${t('versions.failedBody')}</span></div>`
+      else {
+        const row = (i: number, title: string, detail: string, end: string, dim = false) => `
+          <li id="track-${i}" role="option" aria-selected="${i === index}" class="track ${i === index ? 'is-selected' : ''} ${dim ? 'is-dim' : ''}">
+            <span class="track-index">${i === index ? '<span aria-hidden="true">▸</span>' : number(i)}</span>
+            <span class="track-text"><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>
+            <span class="track-end">${end}</span></li>`
+        body.innerHTML = `<p class="score-note">${esc(state.song.title)} · ${esc(state.song.artist)}</p>
+          <ul class="track-list" role="listbox" aria-label="${heading}" tabindex="0" aria-activedescendant="track-${index}">
+          ${row(0, t('versions.automatic'), t('versions.automaticBody'), state.chosen ? '' : `<small class="row-best">${t('versions.inUse')}</small>`)}
+          ${state.versions.map((version, i) => row(i + 1, version.title,
+            [version.channel, version.duration ? clock(version.duration) : '', version.excluded ? excludedLabel(version.excluded) : ''].filter(Boolean).join(' · '),
+            version.id === state.chosen ? `<small class="row-best">${t('versions.inUse')}</small>` : '', Boolean(version.excluded))).join('')}
+          </ul>`
+      }
     } else if (view === 'scores') {
       const rows = ranking()
       heading = t('scores.title')
@@ -363,7 +429,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     get('view-title').textContent = heading
     get('view-kicker').textContent = kicker
     get('view-count').textContent = count
-    const utilityButtonsHidden = view === 'remote' || view === 'playing' || view === 'scores'
+    const utilityButtonsHidden = view === 'remote' || view === 'playing' || view === 'scores' || view === 'versions'
     get('import-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('fetch-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('menu-list').innerHTML = menu(karaoke, view, t)
@@ -785,7 +851,7 @@ export function connect(config: SideAConfig = defaultConfig) {
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
     const key = event.key.toLowerCase()
-    if (!['1', '2', '3', '4', '5', 'g', 'k', 'r', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'mediatracknext', 'medianexttrack', 'mediatrackprevious', 'mediaprevioustrack'].includes(key)) return
+    if (!['1', '2', '3', '4', '5', 'g', 'k', 'r', 'v', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'mediatracknext', 'medianexttrack', 'mediatrackprevious', 'mediaprevioustrack'].includes(key)) return
     event.preventDefault()
     if (event.repeat && !key.startsWith('arrow')) return
 
@@ -812,7 +878,10 @@ export function connect(config: SideAConfig = defaultConfig) {
       libraryIndex = 0
       open('library')
       announce(karaoke ? t('status.modeKaraoke') : t('status.modeJukebox'))
-    } else if (key === '1' || key === 'escape') open('library')
+    } else if (key === 'escape' && view === 'versions') open(versionsState?.back ?? 'library')
+    else if (key === 'v' && karaoke && (view === 'library' || view === 'playing')) openVersions()
+    else if (key === 'enter' && view === 'versions') void chooseVersion()
+    else if (key === '1' || key === 'escape') open('library')
     else if (key === '2') open('queue')
     else if (key === '3') open('playing')
     else if (key === '4') open('remote')
@@ -834,7 +903,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       draw()
       announce(t('status.stopped'))
     } else if (key === 'arrowup' || key === 'arrowdown') {
-      const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : 0
+      const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : view === 'versions' ? versionRows() : 0
       if (!length) return
       index = (index + (key === 'arrowup' ? -1 : 1) + length) % length
       if (view === 'library') libraryIndex = index

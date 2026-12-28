@@ -1,8 +1,8 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createKaraokeResolver, karaokeKey, type KaraokeDeps } from "./karaoke-server";
+import { createKaraokeResolver, fileChoiceStore, karaokeKey, type KaraokeDeps } from "./karaoke-server";
 import type { KaraokeState } from "./karaoke";
 import type { VideoCandidate } from "./karaoke-search";
 
@@ -176,6 +176,70 @@ describe("karaoke resolver", () => {
 		it("reports no source when separation fails", async () => {
 			const { resolver } = await setup({ searchVideos: noSources, separate: async () => { throw new Error("demucs crashed"); } });
 			expect(await settle(resolver)).toEqual({ status: "unavailable", reason: "no-source" });
+		});
+	});
+
+	describe("choosing a version", () => {
+		const good = (id: string, channel: string) => ({ ...candidate("Journey - Don't Stop Believin' (Karaoke Version)", channel), id });
+		const piano = { ...candidate("Journey - Don't Stop Believin' (Karaoke Piano)", "Piano Karaoke"), id: "pianopiano1" };
+		const results = [good("firstfirst1", "Sing King"), good("secondsecon", "KaraFun Karaoke"), piano];
+		const downloads = (log: string[]) => async (found: VideoCandidate, prefix: string) => {
+			log.push(found.id);
+			await writeFile(`${prefix}.mp4`, found.id);
+			return `${prefix}.mp4`;
+		};
+
+		it("lists believable versions first and the excluded ones with their reason", async () => {
+			const { resolver } = await setup({ searchVideos: async () => results });
+			const { versions, chosen } = await resolver.versions(query);
+			expect(chosen).toBeUndefined();
+			expect(versions.map(version => version.id)).toEqual(["firstfirst1", "secondsecon", "pianopiano1"]);
+			expect(versions.at(-1)).toMatchObject({ excluded: "piano", confidence: 0 });
+		});
+
+		it("plays the version a person picked, even one the filter ruled out, and remembers it", async () => {
+			const log: string[] = [];
+			const { resolver, cacheDirectory } = await setup({ searchVideos: async () => results, downloadVideo: downloads(log) });
+			expect(await resolver.choose(query, "pianopiano1")).toBe(true);
+			const state = await settle(resolver);
+			expect(state).toMatchObject({ status: "ready", track: { kind: "video", sourceId: "pianopiano1", chosen: true } });
+			expect(log).toEqual(["pianopiano1"]);
+			expect(await readFile(join(cacheDirectory, `${karaokeKey(query)}.video.mp4`), "utf8")).toBe("pianopiano1");
+			expect((await resolver.versions(query)).chosen).toBe("pianopiano1");
+		});
+
+		it("replaces a track that is already prepared when another version is picked", async () => {
+			const log: string[] = [];
+			const { resolver, cacheDirectory } = await setup({ searchVideos: async () => results, downloadVideo: downloads(log) });
+			expect(await settle(resolver)).toMatchObject({ track: { sourceId: "firstfirst1" } });
+
+			await resolver.choose(query, "secondsecon");
+			expect(await settle(resolver)).toMatchObject({ status: "ready", track: { sourceId: "secondsecon", chosen: true } });
+			expect(await readFile(join(cacheDirectory, `${karaokeKey(query)}.video.mp4`), "utf8")).toBe("secondsecon");
+			expect(log).toEqual(["firstfirst1", "secondsecon"]);
+		});
+
+		it("goes back to the automatic pick when the choice is cleared", async () => {
+			const { resolver } = await setup({ searchVideos: async () => results });
+			await resolver.choose(query, "secondsecon");
+			await settle(resolver);
+			await resolver.choose(query, undefined);
+			expect(await settle(resolver)).toMatchObject({ status: "ready", track: { sourceId: "firstfirst1" } });
+		});
+
+		it("refuses a version that was not found for the song", async () => {
+			const { resolver } = await setup({ searchVideos: async () => results });
+			expect(await resolver.choose(query, "notinsearch")).toBe(false);
+			expect((await resolver.versions(query)).chosen).toBeUndefined();
+		});
+
+		it("keeps picks across restarts in a file", async () => {
+			const { cacheDirectory } = await setup();
+			const path = join(cacheDirectory, "choices.json");
+			await fileChoiceStore(path).set("key", piano);
+			expect(await fileChoiceStore(path).get("key")).toMatchObject({ id: "pianopiano1" });
+			await fileChoiceStore(path).set("key", undefined);
+			expect(await fileChoiceStore(path).get("key")).toBeUndefined();
 		});
 	});
 

@@ -41,7 +41,11 @@ export type KaraokeTrack = {
 	/** The YouTube video the track came from, when it came from one. */
 	sourceTitle?: string;
 	channel?: string;
+	/** The YouTube video id, which a person's choice of version is matched against. */
+	sourceId?: string;
 	confidence?: number;
+	/** A person picked this version instead of the automatic best match. */
+	chosen?: boolean;
 };
 
 export type KaraokeState =
@@ -59,4 +63,37 @@ export async function loadKaraokeState(query: KaraokeQuery, signal?: AbortSignal
 	const response = await fetch(`/api/karaoke?${params}`, { cache: "no-store", signal });
 	if (!response.ok) throw new Error(`Karaoke request failed (${response.status})`);
 	return (await response.json()) as KaraokeState;
+}
+
+/** One karaoke version of a song that a person can pick. */
+export type KaraokeVersion = {
+	id: string;
+	title: string;
+	channel: string;
+	duration?: number;
+	/** 0 to 1; how sure we are this is the song as people know it. */
+	confidence: number;
+	/** Why the filter ruled it out (a piano or jazz re-arrangement, a live take…), when it did. */
+	excluded?: string;
+};
+
+export type KaraokeVersions = { versions: KaraokeVersion[]; chosen?: string };
+
+/** The karaoke versions found for a song, best first, and which one (if any) a person picked. */
+export async function loadKaraokeVersions(query: KaraokeQuery, signal?: AbortSignal): Promise<KaraokeVersions> {
+	const params = new URLSearchParams({ title: query.title, artist: query.artist });
+	if (query.duration) params.set("duration", String(Math.round(query.duration)));
+	const response = await fetch(`/api/karaoke-versions?${params}`, { cache: "no-store", signal });
+	if (!response.ok) throw new Error(`Karaoke versions request failed (${response.status})`);
+	return (await response.json()) as KaraokeVersions;
+}
+
+/** Remembers which version to use for a song; `undefined` goes back to the automatic best match. */
+export async function chooseKaraokeVersion(query: KaraokeQuery, id: string | undefined): Promise<void> {
+	const response = await fetch("/api/karaoke-choice", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ title: query.title, artist: query.artist, duration: query.duration, id: id ?? null }),
+	});
+	if (!response.ok) throw new Error(`Choosing a karaoke version failed (${response.status})`);
 }
