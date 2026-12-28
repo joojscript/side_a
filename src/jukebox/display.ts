@@ -66,6 +66,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
             <div class="selection-heading"><span class="section-label accent" id="view-kicker">${t('library.kicker')}</span><h2 id="view-title">${t('library.title')}</h2></div>
             <span id="view-count" class="counter">${t('library.tracks', { count: '08' })}</span><button id="import-songs" class="import-button" type="button">${t('library.import')}</button><button id="fetch-songs" class="import-button" type="button">${t('library.fetch')}</button><input id="song-files" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.webm,.flac" multiple aria-label="${t('library.chooseFiles')}" />
           </div>
+          <div id="karaoke-stage" class="karaoke-stage" aria-label="${t('karaoke.stage')}"></div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0, 0, undefined, undefined, t)).join('')}</ul></div>
           <div class="key-strip" id="hints" aria-label="${t('footer.control')}">${hints(false, 'library', false, t('library.group.alphabetical'), t)}</div>
         </section>

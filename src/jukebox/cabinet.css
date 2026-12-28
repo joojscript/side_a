@@ -132,6 +132,10 @@
   }
   .counter { display: inline-block; white-space: nowrap; border: 1px solid #675435; border-radius: 3px; background: #1b1a13; padding: 3px 7px; font-size: 12px; }
   .selection-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .karaoke-stage { display: none; flex: 1; min-height: 0; background: #000; align-items: center; justify-content: center; }
+  .selection.has-stage .karaoke-stage { display: flex; }
+  .selection.has-stage .selection-body { display: none; }
+  .karaoke-stage video { width: 100%; max-height: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
   .catalog-loading { min-height: 280px; align-content: center; justify-items: center; text-align: center; gap: 8px; }
   .loading-spinner { width: 30px; height: 30px; border: 2px solid #655638; border-top-color: var(--accent); border-radius: 50%; animation: catalog-spin .8s linear infinite; }
   @keyframes catalog-spin { to { transform: rotate(360deg); } }

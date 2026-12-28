@@ -198,9 +198,9 @@ export class ItunesMetadataEnricher implements MetadataEnricherPort {
 }
 
 export class BrowserAudioPlayer implements AudioPlayerPort {
-	private readonly audio = new Audio();
 	private readonly listeners = new Set<(event: PlaybackEvent) => void>();
-	constructor() {
+	/** Pass a `<video>` to show a karaoke video while the same element carries its sound. */
+	constructor(private readonly audio: HTMLMediaElement = new Audio()) {
 		this.audio.addEventListener("loadedmetadata", () =>
 			this.emit({ type: "loaded", duration: this.audio.duration }),
 		);

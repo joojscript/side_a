@@ -24,6 +24,12 @@ const en = {
   "library.karaokeCheckingBody": "Looking for timed lyrics. Songs appear here as they are confirmed.",
   "library.karaokeEmptyTitle": "No karaoke songs yet",
   "library.karaokeEmptyBody": "Fetch sources to find songs with timed lyrics.",
+  "karaoke.stage": "Karaoke video",
+  "karaoke.step.searching": "looking for a karaoke version",
+  "karaoke.step.downloading": "downloading it",
+  "status.karaokePreparing": "Preparing karaoke for {title}: {step}…",
+  "status.karaokePreparingShort": "Preparing karaoke",
+  "status.karaokeUnavailable": "No karaoke version of {title} could be found or built.",
   "library.emptyTitle": "No songs in the library",
   "library.emptyBody": "Use Fetch Sources or import local music.",
   "library.loadingTitle": "Loading song library…",
@@ -250,6 +256,12 @@ const ptOverrides = {
   "library.karaokeCheckingBody": "Procurando letras sincronizadas. As músicas aparecem aqui conforme são confirmadas.",
   "library.karaokeEmptyTitle": "Ainda não há músicas de karaokê",
   "library.karaokeEmptyBody": "Busque fontes para encontrar músicas com letra sincronizada.",
+  "karaoke.stage": "Vídeo de karaokê",
+  "karaoke.step.searching": "procurando uma versão de karaokê",
+  "karaoke.step.downloading": "baixando",
+  "status.karaokePreparing": "Preparando o karaokê de {title}: {step}…",
+  "status.karaokePreparingShort": "Preparando karaokê",
+  "status.karaokeUnavailable": "Não foi possível encontrar nem montar uma versão de karaokê de {title}.",
 } satisfies Partial<Dictionary>;
 const pt: Dictionary = { ...en, ...ptOverrides };
 
@@ -276,6 +288,12 @@ const esOverrides = {
   "library.karaokeCheckingBody": "Buscando letras sincronizadas. Las canciones aparecen aquí a medida que se confirman.",
   "library.karaokeEmptyTitle": "Aún no hay canciones de karaoke",
   "library.karaokeEmptyBody": "Busca fuentes para encontrar canciones con letra sincronizada.",
+  "karaoke.stage": "Vídeo de karaoke",
+  "karaoke.step.searching": "buscando una versión de karaoke",
+  "karaoke.step.downloading": "descargándola",
+  "status.karaokePreparing": "Preparando el karaoke de {title}: {step}…",
+  "status.karaokePreparingShort": "Preparando karaoke",
+  "status.karaokeUnavailable": "No se pudo encontrar ni crear una versión de karaoke de {title}.",
 } satisfies Partial<Dictionary>;
 const es: Dictionary = { ...en, ...esOverrides };
 
