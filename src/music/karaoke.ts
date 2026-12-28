@@ -1,4 +1,4 @@
-import type { LyricWindow } from "../jukebox/audio-engine";
+import type { LyricWindow } from "../jukebox/scoring";
 import type { LyricLine } from "./lyrics";
 
 export type { LyricWindow };
