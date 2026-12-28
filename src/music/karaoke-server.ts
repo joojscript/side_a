@@ -6,9 +6,10 @@ import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { hasSyncedLines, type KaraokeQuery, type KaraokeState, type KaraokeStep, type KaraokeTrack } from "./karaoke";
 import { parseSearchOutput, rankCandidates, searchQuery, type SongInfo, type VideoCandidate } from "./karaoke-search";
+import { createSeparator, demucsExecutable } from "./karaoke-separate";
 import type { Lyrics } from "./lyrics";
 import { findLyrics } from "./lyrics-server";
-import { createLimiter, ytDlpPath } from "./stream-server";
+import { createLimiter, preloadSongAudio, resolveSongStream, ytDlpPath } from "./stream-server";
 
 const execute = promisify(execFile);
 
@@ -20,6 +21,11 @@ export type KaraokeDeps = {
 	downloadVideo(candidate: VideoCandidate, prefix: string): Promise<string>;
 	/** Downloads just the sound to `<prefix>.<ext>` and resolves with the file path. */
 	downloadAudio(candidate: VideoCandidate, prefix: string): Promise<string>;
+	/**
+	 * Removes the vocals from the song's original recording, resolving with the
+	 * accompaniment file. Absent when stem separation is not installed.
+	 */
+	separate?(song: SongInfo, prefix: string, report: (step: KaraokeStep) => void): Promise<string>;
 	/** Timed lyrics for the song, which a built karaoke track is sung from. */
 	findLyrics(song: SongInfo): Promise<Lyrics | null>;
 	now?: () => number;
@@ -98,6 +104,16 @@ export function createKaraokeResolver(deps: KaraokeDeps) {
 				console.error(`Instrumental ${found.candidate.id} could not be downloaded`, error);
 			}
 		}
+
+		// Last resort: take the vocals out of the song itself.
+		if (deps.separate) {
+			try {
+				const path = await deps.separate(song, join(deps.cacheDirectory, `${key}.instrumental`), report);
+				return await keep(key, path, { kind: "built", origin: "separated", mediaUrl: mediaUrlFor(key, "instrumental") });
+			} catch (error) {
+				console.error("Vocal separation failed", error);
+			}
+		}
 		return { status: "unavailable", reason: "no-source" };
 	}
 
@@ -146,7 +162,26 @@ const transfers = createLimiter(positive(process.env.SIDE_A_MAX_KARAOKE_DOWNLOAD
 
 export const karaokeCacheDirectory = () => process.env.SIDE_A_KARAOKE_CACHE ?? join(tmpdir(), "side-a-karaoke-cache");
 
+const separations = createLimiter(1);
+
+/** Stem separation, when Demucs and ffmpeg are installed; one song at a time since it saturates the CPU. */
+const liveSeparator = (): KaraokeDeps["separate"] => {
+	const demucs = demucsExecutable();
+	if (!demucs) return undefined;
+	const separate = createSeparator({
+		demucs,
+		device: process.env.SIDE_A_DEMUCS_DEVICE || undefined,
+		originalAudio: async song => {
+			const [path, stream] = await Promise.all([preloadSongAudio(song.title, song.artist), resolveSongStream(song.title, song.artist).catch(() => undefined)]);
+			return { path, duration: stream?.duration };
+		},
+		run: (file, args, options) => execute(file, args, { maxBuffer: 10 * 1024 * 1024, ...options }),
+	});
+	return (song, prefix, report) => separations.run(prefix, () => separate(song, prefix, report));
+};
+
 const liveDeps = (): KaraokeDeps => ({
+	separate: liveSeparator(),
 	cacheDirectory: karaokeCacheDirectory(),
 	searchVideos: query => lookups.run(`search:${query}`, () => execute(
 		ytDlpPath,

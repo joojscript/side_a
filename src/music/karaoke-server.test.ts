@@ -146,6 +146,39 @@ describe("karaoke resolver", () => {
 		});
 	});
 
+	describe("separating vocals as a last resort", () => {
+		const noSources = async () => [];
+
+		it("builds the accompaniment from the song itself when nothing can be downloaded", async () => {
+			const steps: string[] = [];
+			const { resolver } = await setup({
+				searchVideos: noSources,
+				separate: async (_song, prefix, report) => {
+					report("original");
+					report("separating");
+					steps.push("ran");
+					await writeFile(`${prefix}.wav`, "wav");
+					return `${prefix}.wav`;
+				},
+			});
+			expect(await settle(resolver)).toMatchObject({ status: "ready", track: { kind: "built", origin: "separated" } });
+			expect(steps).toEqual(["ran"]);
+			expect(await resolver.mediaFile(karaokeKey(query), "instrumental")).toMatch(/\.instrumental\.wav$/);
+		});
+
+		it("does not separate without timed lyrics to sing from", async () => {
+			let ran = false;
+			const { resolver } = await setup({ searchVideos: noSources, findLyrics: async () => null, separate: async () => { ran = true; return ""; } });
+			expect(await settle(resolver)).toEqual({ status: "unavailable", reason: "no-source" });
+			expect(ran).toBe(false);
+		});
+
+		it("reports no source when separation fails", async () => {
+			const { resolver } = await setup({ searchVideos: noSources, separate: async () => { throw new Error("demucs crashed"); } });
+			expect(await settle(resolver)).toEqual({ status: "unavailable", reason: "no-source" });
+		});
+	});
+
 	it("only serves known parts of well-formed ids", async () => {
 		const { resolver } = await setup();
 		await settle(resolver);
