@@ -95,6 +95,8 @@ if [ -n "$appimage" ]; then
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
 flags=(--target "$target" --bundles "$bundles")
+# Without this the bundler hides linuxdeploy's output, which is the only place its failures are explained.
+[ -z "$appimage" ] || flags+=(--verbose)
 [ "$profile" = debug ] && flags+=(--debug)
 [ -n "${VERSION:-}" ] && flags+=(--config "{\"version\":\"$VERSION\"}")
 node /opt/tauri-cli/node_modules/@tauri-apps/cli/tauri.js build "${flags[@]}"
