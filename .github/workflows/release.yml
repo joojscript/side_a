@@ -131,13 +131,15 @@ jobs:
           merge-multiple: true
       - name: Create the release
         run: |
-          ls -l release
+          # upload-artifact keeps each path's folder (dist-linux/, dist-release/), so gather the files themselves.
+          mapfile -t files < <(find release -type f | sort)
+          printf '%s\n' "${files[@]}"
           tag="v${VERSION}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # A re-run of the same workflow run: replace the assets instead of failing.
-            gh release upload "$tag" release/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" release/* \
+            gh release create "$tag" "${files[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "The Side A ${VERSION}" \
