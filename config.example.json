@@ -10,6 +10,12 @@
   "catalogMaxSongs": 24,
   "preloadAhead": 5,
   "karaokeEnabled": true,
+  "scoring": true,
+  "singers": [
+    { "name": "Maya" },
+    { "name": "Jules", "microphone": "USB", "channel": 0 }
+  ],
+  "scoringLatencyMs": 0,
   "demoPlayback": true,
   "defaultMode": "jukebox"
 }

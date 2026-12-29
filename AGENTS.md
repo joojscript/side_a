@@ -14,6 +14,8 @@ Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the
 - `src/music/catalog.ts` is the browser client for the catalog route.
 - `src/music/karaoke-eligibility.ts` decides which online songs appear in the karaoke list: those with timed lyrics on LRCLIB, checked in the background and stored in the catalog database.
 - `src/music/karaoke-server.ts` prepares a song's karaoke track (`/api/karaoke`, polled by the cabinet; files served by `/api/karaoke-media`). It tries, in order: a YouTube karaoke video (`karaoke-search.ts` scores the search results), a YouTube instrumental of the same length plus timed lyrics, then vocals removed from the song itself with Demucs (`karaoke-separate.ts`, only when `demucs` and `ffmpeg` are installed; `SIDE_A_DEMUCS` and `SIDE_A_DEMUCS_DEVICE` configure it).
+- `src/music/karaoke-search.ts` also rules out piano, jazz, acoustic and other re-arranged karaoke (and transposed keys), and lists every version found. Press `V` on a karaoke song to pick one; the pick is stored in `.data/karaoke-choices.json` (`/api/karaoke-versions`, `/api/karaoke-choice`).
+- `src/jukebox/scoring.ts` grades singing from pitch frames (pure functions: held notes against the singer's own tuning, line entrances, lyric coverage). `src/jukebox/audio-engine.ts` captures the microphones: each singer in `singers` in `config.json` is a channel of an input device, so several people can be graded separately. Timed lyrics are only used when they line up with the track (`lyricsFitTrack`).
 - `electron/` contains the Capacitor Electron desktop project.
 
 ## Internationalization
