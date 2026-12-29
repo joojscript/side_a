@@ -1,7 +1,7 @@
 import { art } from '../jukebox/sleeve'
 import type { RemoteCommand, RemoteEvent, RemoteState, SongLite } from './protocol'
 import { createTranslator } from '../i18n'
-import { activeLyricIndex, type Lyrics } from '../music/lyrics'
+import { activeLyricIndex, plainLyricsText, type Lyrics } from '../music/lyrics'
 
 // The phone-side remote. All server data is rendered through DOM APIs
 // (textContent / attributes), never HTML strings, because song titles come from
@@ -349,6 +349,8 @@ export function start() {
     return request
   }
 
+  const followsLyrics = () => state?.now?.lyricsFit !== false
+
   function renderLyrics() {
     if (tab !== 'lyrics') return
     const now = state?.now
@@ -368,7 +370,10 @@ export function start() {
         .finally(() => { if (lyricsLookup === current) renderLyrics() })
     }
     const { lyrics, failed } = lyricsLookup!
-    const status = failed ? 'failed' : lyrics === undefined ? 'loading' : !lyrics ? 'none' : lyrics.synced ? 'synced' : lyrics.plain ? 'plain' : 'instrumental'
+    // Timed lines are only followed when the track lines up with them; a karaoke
+    // video does not, so it gets the same words as plain text.
+    const status = failed ? 'failed' : lyrics === undefined ? 'loading' : !lyrics ? 'none'
+      : lyrics.synced && followsLyrics() ? 'synced' : plainLyricsText(lyrics) ? 'plain' : 'instrumental'
     const signature = `${key}|${status}`
     if (signature === lyricsPainted) return updateLyricsPosition()
     const note = (message: string, spinner = false) => [h('p', { class: 'lyrics-note' }, spinner ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : null, spinner ? ` ${message}` : message)]
@@ -377,7 +382,7 @@ export function start() {
         : status === 'none' ? note(t('lyrics.none'))
           : status === 'instrumental' ? note(t('lyrics.instrumental'))
             : status === 'synced' ? lyrics!.synced!.map((line, index) => h('p', { class: 'lyric-line', 'data-line': String(index) }, line.text || '♪'))
-              : lyrics!.plain!.split(/\n{2,}/).map(block => h('p', { class: 'lyric-block' }, block)))
+              : plainLyricsText(lyrics!).split(/\n{2,}/).map(block => h('p', { class: 'lyric-block' }, block)))
     lyricsBox.classList.toggle('is-synced', status === 'synced')
     updateLyricsPosition()
   }
@@ -390,7 +395,7 @@ export function start() {
   }
 
   function updateLyricsPosition(elapsed = currentElapsed()) {
-    const lines = tab === 'lyrics' && lyricsLookup?.lyrics?.synced
+    const lines = tab === 'lyrics' && followsLyrics() && lyricsLookup?.lyrics?.synced
     if (!lines) return
     const active = activeLyricIndex(lines, elapsed)
     if (active === lyricsActive) return

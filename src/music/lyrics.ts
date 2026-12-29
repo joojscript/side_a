@@ -31,6 +31,12 @@ export function parseSyncedLyrics(lrc: string): LyricLine[] {
 	return lines.sort((a, b) => a.time - b.time);
 }
 
+/** The lyrics as unfollowed text: the provider's plain version, or the timed lines without their times. */
+export function plainLyricsText(lyrics: Lyrics): string {
+	if (lyrics.plain) return lyrics.plain;
+	return (lyrics.synced ?? []).map((line) => line.text).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /** Index of the line being sung at `elapsed` seconds, or -1 before the first line. */
 export function activeLyricIndex(lines: readonly LyricLine[], elapsed: number): number {
 	let low = 0;

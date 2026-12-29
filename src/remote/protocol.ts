@@ -29,6 +29,12 @@ export type RemoteState = {
     state: RemotePlayback
     elapsed: number
     duration: number
+    /**
+     * False when the track being played does not line up with the song's timed
+     * lyrics (a karaoke video is somebody's re-creation). Phones then show the
+     * lyrics without following them. Absent means they line up.
+     */
+    lyricsFit?: boolean
   }
   queue: SongLite[]
   history: SongLite[]

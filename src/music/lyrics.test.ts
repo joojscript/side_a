@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeLyricIndex, lyricsFromRecord, parseSyncedLyrics } from "./lyrics";
+import { activeLyricIndex, lyricsFromRecord, parseSyncedLyrics, plainLyricsText } from "./lyrics";
 import { findLyrics } from "./lyrics-server";
 
 describe("parseSyncedLyrics", () => {
@@ -47,5 +47,20 @@ describe("findLyrics", () => {
 		const lyrics = await findLyrics({ title: "Fallback Song", artist: "Tester", duration: 180 }, fetcher);
 		expect(lyrics).toEqual({ plain: "right take" });
 		expect(calls).toHaveLength(2);
+	});
+});
+
+describe("plainLyricsText", () => {
+	it("prefers the provider's plain text", () => {
+		expect(plainLyricsText({ plain: "One\nTwo", synced: [{ time: 1, text: "Other" }] })).toBe("One\nTwo");
+	});
+
+	it("falls back to the timed lines without their times, keeping stanza breaks", () => {
+		const synced = [{ time: 1, text: "One" }, { time: 2, text: "Two" }, { time: 3, text: "" }, { time: 4, text: "" }, { time: 5, text: "Three" }];
+		expect(plainLyricsText({ synced })).toBe("One\nTwo\n\nThree");
+	});
+
+	it("is empty for an instrumental", () => {
+		expect(plainLyricsText({ instrumental: true })).toBe("");
 	});
 });

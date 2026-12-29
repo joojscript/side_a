@@ -44,6 +44,8 @@ export function connect(config: SideAConfig = defaultConfig) {
   stage.append(mediaElement)
   const audio = new BrowserAudioPlayer(mediaElement)
   let karaokeVideo = false
+  // Whether the song's timed lyrics line up with the karaoke track now playing.
+  let karaokeLyricsFit = false
   // Grades the singers from the microphone while a karaoke song plays.
   const engine = new LocalKaraokeEngine()
   let mic: AudioPipelineSnapshot | undefined
@@ -606,13 +608,14 @@ export function connect(config: SideAConfig = defaultConfig) {
     let ready: Song | undefined
     let lyricsFit = false
     karaokeVideo = false
+    karaokeLyricsFit = false
     if (karaoke) {
       loadingTrack = track
       drawPlayer()
       const prepared = await prepareKaraoke(track, () => playback?.track !== track).finally(() => {
         if (loadingTrack === track) loadingTrack = undefined
       })
-      if (prepared) { ready = prepared.media; karaokeVideo = prepared.video; lyricsFit = prepared.lyricsFit }
+      if (prepared) { ready = prepared.media; karaokeVideo = prepared.video; lyricsFit = prepared.lyricsFit; karaokeLyricsFit = prepared.lyricsFit }
     } else ready = await resolveAudio(track)
     if (playback?.track !== track) return
     if (!ready) {
@@ -730,6 +733,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         state: isLoading() ? 'loading' : playback.state,
         elapsed: playback.elapsed,
         duration: song.duration,
+        lyricsFit: !karaoke || karaokeLyricsFit,
       } : undefined,
       queue: queue().map(toLite),
       history: history.map(toLite),
