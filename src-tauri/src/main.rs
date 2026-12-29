@@ -98,7 +98,24 @@ fn start_server(resources: &Path, user_data: &Path, config: &serde_json::Value) 
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window for the server
     }
+    leave_appimage_environment(&mut command);
     command.spawn()
+}
+
+/// Inside an AppImage the launcher points the library search path (and GTK's and GStreamer's folders) at the
+/// libraries bundled for the webview. The server and the tools it runs (Node, yt-dlp, ffmpeg, Demucs) are not
+/// part of that and would load those libraries instead of their own, so they do not get these variables.
+fn leave_appimage_environment(command: &mut Command) {
+    if std::env::var_os("APPDIR").is_none() {
+        return;
+    }
+    for (name, _) in std::env::vars_os() {
+        let name = name.to_string_lossy().into_owned();
+        let bundled = ["GST_", "GTK_", "GDK_", "GIO_", "GSETTINGS_", "GI_TYPELIB_"];
+        if name == "LD_LIBRARY_PATH" || bundled.iter().any(|prefix| name.starts_with(prefix)) {
+            command.env_remove(name);
+        }
+    }
 }
 
 /// Waits for the server to accept connections, then replaces the splash page with the app.

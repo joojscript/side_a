@@ -4,7 +4,7 @@ name: Release
 #
 # Architectures (the desktop app is a Tauri shell around a bundled Node server):
 #   Windows  x64, ia32 (32-bit)
-#   Linux    x64, arm64, armv7l (32-bit ARM), i686 (32-bit x86)
+#   Linux    x64, arm64, armv7l (32-bit ARM), i686 (32-bit x86); x64 and i686 also as an AppImage
 #   macOS    x64, arm64 (macOS has had no 32-bit builds since Catalina, so there is no such thing to build)
 on:
   push:

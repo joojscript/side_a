@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Builds the Linux packages (.deb and a relocatable .tar.gz) for one architecture.
+# Builds the Linux packages (.deb and a relocatable .tar.gz, plus an .AppImage for x64 and i686) for one
+# architecture.
 #
 # Everything is cross-compiled from an x86-64 machine inside a Debian 12 container, because that is
 # the oldest-glibc system that still offers WebKitGTK 4.1 for every architecture we ship, including
 # 32-bit x86 (i386), which Ubuntu does not package the development files for.
 #
+# The AppImage carries WebKitGTK, GTK and GStreamer inside it, so it runs on machines where those packages are
+# missing or too old (or, on 32-bit x86, not packaged at all). linuxdeploy has to execute the binaries it
+# bundles, so an AppImage can only be built for architectures the x86-64 host runs natively: x64 and i686.
+#
 # Prerequisites: Docker, and `node scripts/prepare-desktop.mjs --target <triple>` for the target
 # (the matching Node and yt-dlp must already be in src-tauri/resources).
 #
 # Usage: scripts/build-linux.sh <x64|arm64|armv7l|i686> [debug]
-# Output: dist-linux/side-a-<version>-linux-<arch>.{deb,tar.gz}   (VERSION env sets the version)
+# Output: dist-linux/side-a-<version>-linux-<arch>.{deb,tar.gz,AppImage}   (VERSION env sets the version)
 set -euo pipefail
 
 arch="${1:?usage: build-linux.sh <x64|arm64|armv7l|i686> [debug]}"
@@ -30,6 +35,9 @@ case "$arch" in
   i686)   target=i686-unknown-linux-gnu;         deb=i386;  triplet=i386-linux-gnu;       linker=/usr/local/bin/gcc-m32; cross="gcc-multilib" ;;
   *) echo "unknown architecture: $arch" >&2; exit 1 ;;
 esac
+# The architectures whose AppImage can be built here (see above).
+appimage=""
+case "$arch" in x64|i686) appimage=1 ;; esac
 tauri_cli_version="$(sed -n 's/.*"@tauri-apps\/cli": *"[\^~]*\([0-9][0-9.]*\)".*/\1/p' package.json)"
 node_version=22.24.0
 
@@ -50,6 +58,11 @@ fi
 apt-get install -y -qq --no-install-recommends \
   ca-certificates curl xz-utils file dpkg-dev build-essential pkg-config $cross \
   "libwebkit2gtk-4.1-dev:$deb" "libgtk-3-dev:$deb" "librsvg2-dev:$deb" "libxdo-dev:$deb" "libssl-dev:$deb"
+if [ -n "$appimage" ]; then
+  # What the AppImage bundles to play media: the app plays H.264/AAC karaoke videos, which needs libav.
+  apt-get install -y -qq --no-install-recommends \
+    "gstreamer1.0-plugins-base:$deb" "gstreamer1.0-plugins-good:$deb" "gstreamer1.0-libav:$deb" "gstreamer1.0-gl:$deb"
+fi
 
 # A 32-bit x86 target on a 64-bit host just needs gcc in -m32 mode.
 printf '#!/bin/sh\nexec gcc -m32 "$@"\n' > /usr/local/bin/gcc-m32 && chmod +x /usr/local/bin/gcc-m32
@@ -71,7 +84,17 @@ if [ "$deb" != amd64 ]; then
   export "CC_$(echo "$target" | tr - _)=$linker"
 fi
 
-flags=(--target "$target" --bundles deb)
+bundles=deb
+if [ -n "$appimage" ]; then
+  bundles=deb,appimage
+  # linuxdeploy and its plugins look for libraries in the host's own multiarch folder, which is the 64-bit one
+  # even when building the 32-bit app. There is no FUSE in the container, so the tools unpack themselves to run.
+  export LD_GTK_LIBRARY_PATH="/usr/lib/$triplet"
+  export GSTREAMER_PLUGINS_DIR="/usr/lib/$triplet/gstreamer-1.0"
+  export GSTREAMER_HELPERS_DIR="/usr/lib/$triplet/gstreamer1.0/gstreamer-1.0"
+  export APPIMAGE_EXTRACT_AND_RUN=1
+fi
+flags=(--target "$target" --bundles "$bundles")
 [ "$profile" = debug ] && flags+=(--debug)
 [ -n "${VERSION:-}" ] && flags+=(--config "{\"version\":\"$VERSION\"}")
 node /opt/tauri-cli/node_modules/@tauri-apps/cli/tauri.js build "${flags[@]}"
@@ -81,6 +104,7 @@ bundle="$CARGO_TARGET_DIR/$target/$profile/bundle/deb"
 out="dist-linux"
 mkdir -p "$out"
 cp "$bundle"/*.deb "$out/side-a-$version-linux-$arch.deb"
+[ -z "$appimage" ] || cp "$CARGO_TARGET_DIR/$target/$profile/bundle/appimage/"*.AppImage "$out/side-a-$version-linux-$arch.AppImage"
 
 # A portable archive: unpack it anywhere and run bin/side-a. The app finds its files in ../lib/<name>.
 stage="$(mktemp -d)"
