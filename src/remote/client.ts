@@ -1,12 +1,13 @@
 import { art } from '../jukebox/sleeve'
 import type { RemoteCommand, RemoteEvent, RemoteState, SongLite } from './protocol'
 import { createTranslator } from '../i18n'
+import { activeLyricIndex, type Lyrics } from '../music/lyrics'
 
 // The phone-side remote. All server data is rendered through DOM APIs
 // (textContent / attributes), never HTML strings, because song titles come from
 // third-party catalogs and from other phones.
 
-type Tab = 'playing' | 'songs' | 'queue'
+type Tab = 'playing' | 'lyrics' | 'songs' | 'queue'
 type Connection = 'connecting' | 'online' | 'reconnecting'
 type Child = Node | string | false | null | undefined
 
@@ -19,6 +20,7 @@ const icons = {
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   playing: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/></svg>',
+  lyrics: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 11h16M4 16h9"/><circle cx="18" cy="17" r="2.2"/><path d="M20.2 17V12"/></svg>',
   songs: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-3v13M9 18c0 3-6 4-6 1s6-4 6-1Zm11-3c0 3-6 4-6 1s6-4 6-1Z"/></svg>',
   queue: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h14M3 12h14M3 18h10m4-3 4 3-4 3z"/></svg>',
 }
@@ -87,7 +89,7 @@ export function start() {
   let library: SongLite[] = []
   let hostOnline = false
   let connection: Connection = 'connecting'
-  let tab: Tab = (['playing', 'songs', 'queue'] as Tab[]).find(name => name === session.get('sidea.tab')) ?? 'playing'
+  let tab: Tab = (['playing', 'lyrics', 'songs', 'queue'] as Tab[]).find(name => name === session.get('sidea.tab')) ?? 'playing'
   let query = ''
   let online: SongLite[] | undefined
   let onlineLoading = false
@@ -123,6 +125,7 @@ export function start() {
   const statusText = h('span')
   const modeChip = h('span', { class: 'chip' })
   const nowPanel = h('section', { id: 'panel-playing', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.nowPlaying') })
+  const lyricsPanel = h('section', { id: 'panel-lyrics', class: 'panel', role: 'tabpanel', 'aria-label': t('lyrics.heading') })
   const songsPanel = h('section', { id: 'panel-songs', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.songs') })
   const queuePanel = h('section', { id: 'panel-queue', class: 'panel', role: 'tabpanel', 'aria-label': t('remoteClient.queue') })
   const toastBox = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' })
@@ -137,6 +140,7 @@ export function start() {
     tabNav.append(button)
   }
   addTab('playing', t('remoteClient.playingTab'), icons.playing)
+  addTab('lyrics', t('remoteClient.lyricsTab'), icons.lyrics)
   addTab('songs', t('remoteClient.songsTab'), icons.songs)
   addTab('queue', t('remoteClient.queueTab'), icons.queue)
 
@@ -144,7 +148,7 @@ export function start() {
     h('header', { class: 'top' },
       h('div', { class: 'brand' }, h('strong', {}, 'THE SIDE A'), h('small', {}, t('remoteClient.remote'))),
       h('div', { class: 'top-end' }, modeChip, h('span', { class: 'status' }, statusLamp, statusText))),
-    h('main', {}, nowPanel, songsPanel, queuePanel),
+    h('main', {}, nowPanel, lyricsPanel, songsPanel, queuePanel),
     tabNav,
     toastBox,
   )
@@ -157,9 +161,11 @@ export function start() {
       button.tabIndex = name === next ? 0 : -1
     }
     nowPanel.hidden = next !== 'playing'
+    lyricsPanel.hidden = next !== 'lyrics'
     songsPanel.hidden = next !== 'songs'
     queuePanel.hidden = next !== 'queue'
     window.scrollTo({ top: 0 })
+    renderLyrics()
   }
 
   function toast(message: string) {
@@ -290,6 +296,14 @@ export function start() {
       h('p', { class: 'hint' }, result.title))
   }
 
+  // The jukebox only reports changes; between them the clock runs locally.
+  function currentElapsed() {
+    const now = state?.now
+    if (!now) return 0
+    const drift = now.state === 'playing' ? (Date.now() - stateReceivedAt) / 1000 : 0
+    return Math.min(now.duration || Infinity, now.elapsed + drift)
+  }
+
   function tickProgress() {
     const now = state?.now
     if (!now) {
@@ -298,14 +312,98 @@ export function start() {
       barFill.style.width = '0%'
       return
     }
-    // The jukebox only reports changes; between them the clock runs locally.
-    const drift = now.state === 'playing' ? (Date.now() - stateReceivedAt) / 1000 : 0
-    const elapsed = Math.min(now.duration || Infinity, now.elapsed + drift)
+    const elapsed = currentElapsed()
     elapsedLabel.textContent = clock(elapsed)
     durationLabel.textContent = clock(now.duration)
     barFill.style.width = `${now.duration ? Math.min(100, (elapsed / now.duration) * 100) : 0}%`
+    updateLyricsPosition(elapsed)
   }
   setInterval(tickProgress, 500)
+
+  // ---------- lyrics -------------------------------------------------------
+  // Looked up through the pairing-protected relay (the phone cannot reach the
+  // jukebox's own lyrics route) and only once the Lyrics tab is opened.
+  type LyricsLookup = { key: string; lyrics?: Lyrics | null; failed?: boolean }
+  const lyricsCache = new Map<string, Promise<Lyrics | null>>()
+  const lyricsHead = h('div', { class: 'lyrics-head' })
+  const lyricsBox = h('div', { class: 'lyrics-view' })
+  lyricsPanel.append(lyricsHead, lyricsBox)
+  let lyricsLookup: LyricsLookup | undefined
+  let lyricsPainted = ''
+  let lyricsActive = -2
+  let lastManualScroll = 0
+  for (const name of ['touchmove', 'wheel'] as const) window.addEventListener(name, () => { lastManualScroll = Date.now() }, { passive: true })
+
+  function fetchLyrics(song: SongLite, duration: number, key: string) {
+    const cached = lyricsCache.get(key)
+    if (cached) return cached
+    const request = fetch(api('lyrics', { title: song.title, artist: song.artist, ...(song.album ? { album: song.album } : {}), duration: String(Math.round(duration)) }))
+      .then(async response => {
+        if (response.status === 401) { gate(t('remoteClient.expired'), t('remoteClient.rescan')); throw new Error('unauthorized') }
+        if (response.status === 404) return null
+        if (!response.ok) throw new Error(String(response.status))
+        return (await response.json()) as Lyrics
+      })
+      .catch(error => { lyricsCache.delete(key); throw error })
+    lyricsCache.set(key, request)
+    return request
+  }
+
+  function renderLyrics() {
+    if (tab !== 'lyrics') return
+    const now = state?.now
+    if (!now) {
+      lyricsLookup = undefined
+      lyricsHead.replaceChildren()
+      paintLyrics('idle', [h('p', { class: 'lyrics-note' }, t('remoteClient.nothingPlaying'))])
+      return
+    }
+    const duration = now.duration || now.song.duration
+    const key = JSON.stringify([now.song.title, now.song.artist, now.song.album ?? '', Math.round(duration)])
+    if (lyricsLookup?.key !== key) {
+      const current: LyricsLookup = lyricsLookup = { key }
+      lyricsHead.replaceChildren(h('strong', {}, now.song.title), h('small', {}, now.song.artist))
+      fetchLyrics(now.song, duration, key)
+        .then(lyrics => { current.lyrics = lyrics }, () => { current.failed = true })
+        .finally(() => { if (lyricsLookup === current) renderLyrics() })
+    }
+    const { lyrics, failed } = lyricsLookup!
+    const status = failed ? 'failed' : lyrics === undefined ? 'loading' : !lyrics ? 'none' : lyrics.synced ? 'synced' : lyrics.plain ? 'plain' : 'instrumental'
+    const signature = `${key}|${status}`
+    if (signature === lyricsPainted) return updateLyricsPosition()
+    const note = (message: string, spinner = false) => [h('p', { class: 'lyrics-note' }, spinner ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : null, spinner ? ` ${message}` : message)]
+    paintLyrics(signature, status === 'loading' ? note(t('lyrics.loading'), true)
+      : status === 'failed' ? note(t('lyrics.failed'))
+        : status === 'none' ? note(t('lyrics.none'))
+          : status === 'instrumental' ? note(t('lyrics.instrumental'))
+            : status === 'synced' ? lyrics!.synced!.map((line, index) => h('p', { class: 'lyric-line', 'data-line': String(index) }, line.text || '♪'))
+              : lyrics!.plain!.split(/\n{2,}/).map(block => h('p', { class: 'lyric-block' }, block)))
+    lyricsBox.classList.toggle('is-synced', status === 'synced')
+    updateLyricsPosition()
+  }
+
+  function paintLyrics(signature: string, children: Node[]) {
+    lyricsPainted = signature
+    lyricsActive = -2
+    lyricsBox.classList.remove('is-synced')
+    lyricsBox.replaceChildren(...children)
+  }
+
+  function updateLyricsPosition(elapsed = currentElapsed()) {
+    const lines = tab === 'lyrics' && lyricsLookup?.lyrics?.synced
+    if (!lines) return
+    const active = activeLyricIndex(lines, elapsed)
+    if (active === lyricsActive) return
+    lyricsActive = active
+    lyricsBox.querySelector('.is-current')?.classList.remove('is-current')
+    const row = lyricsBox.querySelector<HTMLElement>(`[data-line="${active}"]`)
+    if (!row) return
+    row.classList.add('is-current')
+    // Follow the song, but never fight a finger that is scrolling.
+    if (Date.now() - lastManualScroll < 5000) return
+    const box = row.getBoundingClientRect()
+    window.scrollTo({ top: window.scrollY + box.top - (window.innerHeight - box.height) / 2, behavior: 'smooth' })
+  }
 
   // ---------- song lists ---------------------------------------------------
   function songRow(song: SongLite, options: { actions: 'add' | 'queue' | 'history'; position?: number; index?: number }) {
@@ -489,6 +587,7 @@ export function start() {
     renderStatus()
     renderNow()
     renderQueue()
+    renderLyrics()
     tickProgress()
   }
 

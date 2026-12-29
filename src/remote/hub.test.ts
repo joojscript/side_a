@@ -35,7 +35,7 @@ afterEach(() => vi.restoreAllMocks())
 describe('pairing protection', () => {
   it('rejects remote calls without the current code', async () => {
     const hub = getHub()
-    for (const path of ['/api/remote/events?cid=abcdef', '/api/remote/search?q=beatles', '/api/remote/ping']) {
+    for (const path of ['/api/remote/events?cid=abcdef', '/api/remote/search?q=beatles', '/api/remote/lyrics?title=yesterday', '/api/remote/ping']) {
       expect((await handleRemote(request(path), lan)).status).toBe(401)
     }
     expect((await handleRemote(request(`/api/remote/ping?t=${hub.token}`), lan)).status).toBe(200)

@@ -1,4 +1,5 @@
 import { ItunesMetadataEnricher } from '../music/adapters'
+import { findLyrics } from '../music/lyrics-server'
 import { normalizeLocale } from '../i18n'
 import { eventStream, getHub } from './hub'
 import { lanAddresses } from './network'
@@ -106,6 +107,24 @@ async function handleRemoteEndpoint(route: string, request: Request, context: Re
   if (route === 'search' && request.method === 'GET') {
     const songs = await searchCatalog(url.searchParams.get('q') ?? '')
     return json({ songs })
+  }
+
+  if (route === 'lyrics' && request.method === 'GET') {
+    const title = url.searchParams.get('title')?.trim().slice(0, 200)
+    if (!title) return json({ error: 'A song title is required' }, 400)
+    const album = url.searchParams.get('album')?.trim().slice(0, 200)
+    try {
+      const lyrics = await findLyrics({
+        title,
+        artist: url.searchParams.get('artist')?.trim().slice(0, 200) ?? '',
+        album: album || undefined,
+        duration: Number(url.searchParams.get('duration')) || undefined,
+      })
+      return lyrics ? json(lyrics) : json({ error: 'No lyrics found' }, 404)
+    } catch (error) {
+      console.error('Failed to look up lyrics for a remote', error)
+      return json({ error: 'Lyrics are unavailable right now' }, 502)
+    }
   }
 
   return json({ error: 'Not found' }, 404)
