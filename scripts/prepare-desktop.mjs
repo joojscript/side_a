@@ -84,8 +84,12 @@ const verified = (data, expected, name) => {
 const extract = (archive, directory, member) => {
   const members = member ? [member] : [];
   if (archive.endsWith(".zip")) {
-    // Windows has no unzip but its tar reads zip files; elsewhere unzip is the dependable one.
-    if (process.platform === "win32") execFileSync("tar", ["-xf", archive, "-C", directory, ...members]);
+    // Windows has no unzip but its own tar.exe reads zip files. Name it in full: a bare `tar` can be the GNU tar
+    // that ships with Git Bash, which cannot read zips and takes `D:\...` for a remote host.
+    if (process.platform === "win32") {
+      const windowsTar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+      execFileSync(windowsTar, ["-xf", archive, "-C", directory, ...members]);
+    }
     else execFileSync("unzip", ["-q", "-o", archive, ...members, "-d", directory]);
   } else {
     execFileSync("tar", ["-xzf", archive, "-C", directory, ...members]);

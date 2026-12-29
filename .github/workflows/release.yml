@@ -51,7 +51,8 @@ jobs:
     needs: [version, test]
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: true
+      # One run should show every platform's problems, not stop at the first.
+      fail-fast: false
       matrix:
         include:
           - { os: linux, arch: x64, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu }
