@@ -9,6 +9,7 @@ import { chooseKaraokeVersion, loadKaraokeState, loadKaraokeVersions, lyricsFitT
 import { LocalKaraokeEngine, type AudioPipelineSnapshot, type SingerSetup } from './audio-engine'
 import { groupScore, type SingerReport } from './scoring'
 import { defaultConfig, type SideAConfig } from './config'
+import { actionWord, keyActions, keyMatches, type KeyAction } from './keybindings'
 import { startRemoteHost } from '../remote/host'
 import { safeArtworkUrl, type Pairing, type RemoteCommand, type RemoteState, type SongLite } from '../remote/protocol'
 import { groupedLibrarySongs, groupingLabel, libraryGroupings, sortLibrarySongs, type LibraryGrouping } from './grouping'
@@ -25,6 +26,7 @@ const exampleDate = (daysAgo: number) => {
 
 export function connect(config: SideAConfig = defaultConfig) {
   const { locale, t } = createTranslator(config.locale)
+  const keyWord = (action: KeyAction) => actionWord(config.keybindings, action, t)
   document.documentElement.lang = locale
   const get = (id: string) => document.getElementById(id)!
   const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -410,7 +412,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       count = t('library.tracks', { count: String(tracks.length).padStart(2, '0') })
       const checkingKaraoke = karaoke && !isQueue && karaokePending > 0
       const emptyMessage = isQueue
-        ? `<div class="empty-screen">${icon('queue')}<strong>${t('queue.emptyTitle')}</strong><span>${t('queue.emptyBody')}</span></div>`
+        ? `<div class="empty-screen">${icon('queue')}<strong>${t('queue.emptyTitle')}</strong><span>${t('queue.emptyBody', { key: esc(keyWord('select')) })}</span></div>`
         : checkingKaraoke
           ? `<div class="empty-screen catalog-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>${t('library.karaokeCheckingTitle')}</strong><span>${t('library.karaokeCheckingBody')}</span></div>`
           : karaoke
@@ -488,13 +490,13 @@ export function connect(config: SideAConfig = defaultConfig) {
     const utilityButtonsHidden = view === 'remote' || view === 'playing' || view === 'scores' || view === 'versions'
     get('import-songs').toggleAttribute('hidden', utilityButtonsHidden)
     get('fetch-songs').toggleAttribute('hidden', utilityButtonsHidden)
-    get('menu-list').innerHTML = menu(karaoke, view, t)
-    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping, t), t)
+    get('menu-list').innerHTML = menu(karaoke, view, t, config.keybindings)
+    get('hints').innerHTML = hints(karaoke, view, (pairing?.urls.length ?? 0) > 1, groupingLabel(grouping, t), t, config.keybindings)
     get('queue-count').textContent = String(queue().length).padStart(2, '0')
     preloadQueue()
     get('queue-preview').innerHTML = queue().length
       ? `<ol>${queue().slice(0, 2).map((item, i) => `<li><span class="accent">${number(i)}</span><strong>${esc(item.title)}</strong></li>`).join('')}${queue().length > 2 ? `<li>+${queue().length - 2} more</li>` : ''}</ol>`
-      : `<div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t(karaoke ? 'queue.item.song' : 'queue.item.record') })}</small></div>`
+      : `<div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t(karaoke ? 'queue.item.song' : 'queue.item.record'), key: esc(keyWord('select')) })}</small></div>`
     drawPlayer()
     drawSingers()
     remote?.pushLibrary()
@@ -532,12 +534,12 @@ export function connect(config: SideAConfig = defaultConfig) {
       }
       announce(t('status.loadingSong', { title: track.title }), t('status.starting'))
       if (!track.audioUrl || ((track.source === 'remote' || track.source === 'demo') && !playableSongs.has(track.id))) {
-        announce(t('status.preparing', { title: track.title }), t('status.preparingShort'))
+        announce(t('status.preparing', { title: track.title, key: keyWord('playPause') }), t('status.preparingShort'))
         if (!playableSongs.has(track.id)) {
           void resolveAudio(track).then(readyTrack => {
             if (readyTrack) {
               draw()
-              announce(t('status.readySong', { title: readyTrack.title }), t('status.readyShort'))
+              announce(t('status.readySong', { title: readyTrack.title, key: keyWord('playPause') }), t('status.readyShort'))
             } else announce(t('status.notFound', { title: track.title }), t('status.audioUnavailable'))
           })
         }
@@ -559,7 +561,7 @@ export function connect(config: SideAConfig = defaultConfig) {
         drawPlayer()
         void audio.load(playableTrack)
         await audio.play()
-      } catch { buffering = false; playback.state = 'stopped'; announce(t('status.startFailed', { title: track.title }), t('status.playbackFailed')) }
+      } catch { buffering = false; playback.state = 'stopped'; announce(t('status.startFailed', { title: track.title, key: keyWord('playPause') }), t('status.playbackFailed')) }
     }
     if (playback) announce(`${playerState()}: ${playback.track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
@@ -637,7 +639,7 @@ export function connect(config: SideAConfig = defaultConfig) {
     } catch {
       buffering = false
       if (playback?.track === track) playback.state = 'stopped'
-      announce(t('status.tryAgain', { title: track.title }), t('status.playbackFailed'))
+      announce(t('status.tryAgain', { title: track.title, key: keyWord('playPause') }), t('status.playbackFailed'))
     }
     if (playback?.track === track) announce(`${playerState()}: ${track.title}`, playback.state === 'playing' ? 'Playing' : playerState())
     draw()
@@ -928,14 +930,16 @@ export function connect(config: SideAConfig = defaultConfig) {
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
-    const key = event.key.toLowerCase()
-    if (!['1', '2', '3', '4', '5', 'g', 'k', 'r', 'v', 'x', 'd', ' ', 'escape', 'enter', 'delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'mediatracknext', 'medianexttrack', 'mediatrackprevious', 'mediaprevioustrack'].includes(key)) return
+    // Which keys do what is the `keybindings` setting; this only asks whether the pressed key is bound to an action.
+    const is = (action: KeyAction) => keyMatches(event, config.keybindings[action])
+    if (!keyActions.some(is)) return
     event.preventDefault()
-    if (event.repeat && !key.startsWith('arrow')) return
+    const arrow = is('up') || is('down') || is('left') || is('right')
+    if (event.repeat && !arrow) return
 
-    if (key === 'mediatracknext' || key === 'medianexttrack') void skipNext()
-    else if (key === 'mediatrackprevious' || key === 'mediaprevioustrack') void skipPrevious()
-    else if (key === 'g' && view === 'library') {
+    if (is('next')) void skipNext()
+    else if (is('previous')) void skipPrevious()
+    else if (is('group') && view === 'library') {
       const selected = selectedSong()
       grouping = libraryGroupings[(libraryGroupings.indexOf(grouping) + 1) % libraryGroupings.length]
       const reordered = library()
@@ -943,7 +947,7 @@ export function connect(config: SideAConfig = defaultConfig) {
       index = libraryIndex
       draw(true)
       announce(t('library.group.changed', { group: groupingLabel(grouping, t) }))
-    } else if (key === 'k') {
+    } else if (is('mode')) {
       if (playback && playback.state !== 'stopped') queue().unshift(playback.track)
       // The current song is put back in line, so its sound must not play on without it.
       stopAudio()
@@ -956,46 +960,46 @@ export function connect(config: SideAConfig = defaultConfig) {
       libraryIndex = 0
       open('library')
       announce(karaoke ? t('status.modeKaraoke') : t('status.modeJukebox'))
-    } else if (key === 'escape' && view === 'versions') open(versionsState?.back ?? 'library')
-    else if (key === 'v' && karaoke && (view === 'library' || view === 'playing')) openVersions()
-    else if (key === 'enter' && view === 'versions') void chooseVersion()
-    else if (key === '1' || key === 'escape') open('library')
-    else if (key === '2') open('queue')
-    else if (key === '3') open('playing')
-    else if (key === '4') open('remote')
-    else if (key === '5' && karaoke) open('scores')
-    else if (key === 'r' && view === 'remote') {
+    } else if (is('back') && view === 'versions') open(versionsState?.back ?? 'library')
+    else if (is('versions') && karaoke && (view === 'library' || view === 'playing')) openVersions()
+    else if (is('select') && view === 'versions') void chooseVersion()
+    else if (is('library') || is('back')) open('library')
+    else if (is('queue')) open('queue')
+    else if (is('playing')) open('playing')
+    else if (is('remote')) open('remote')
+    else if (is('scores') && karaoke) open('scores')
+    else if (is('newCode') && view === 'remote') {
       pairing = undefined
       draw()
       void remote?.pairing(true).then(current => { pairing = current; remotes = 0; draw(); announce(t('status.newPairing')) })
-    } else if ((key === 'arrowleft' || key === 'arrowright') && view === 'remote') {
+    } else if ((is('left') || is('right')) && view === 'remote') {
       const count = pairing?.urls.length ?? 0
-      if (count > 1) { networkIndex = (networkIndex + (key === 'arrowleft' ? -1 : 1) + count) % count; draw() }
-    } else if (key === 'd' && karaoke && view === 'playing' && playback?.state === 'playing') finish()
-    else if (key === ' ') togglePlay()
-    else if (key === 'x' && playback) {
+      if (count > 1) { networkIndex = (networkIndex + (is('left') ? -1 : 1) + count) % count; draw() }
+    } else if (is('demoResult') && karaoke && view === 'playing' && playback?.state === 'playing') finish()
+    else if (is('playPause')) togglePlay()
+    else if (is('stop') && playback) {
       stopAudio()
       buffering = false
       playback.elapsed = 0
       playback.state = 'stopped'
       draw()
       announce(t('status.stopped'))
-    } else if (key === 'arrowup' || key === 'arrowdown') {
+    } else if (is('up') || is('down')) {
       const length = view === 'library' ? library().length : view === 'queue' ? queue().length : view === 'scores' ? ranking().length : view === 'versions' ? versionRows() : 0
       if (!length) return
-      index = (index + (key === 'arrowup' ? -1 : 1) + length) % length
+      index = (index + (is('up') ? -1 : 1) + length) % length
       if (view === 'library') libraryIndex = index
       updateSelection(true)
-    } else if ((key === 'arrowleft' || key === 'arrowright') && view === 'scores') {
-      scope = key === 'arrowleft' ? 'global' : 'song'
+    } else if ((is('left') || is('right')) && view === 'scores') {
+      scope = is('left') ? 'global' : 'song'
       index = 0
       draw(true)
-    } else if (key === 'enter' && view === 'library') {
+    } else if (is('select') && view === 'library') {
       const song = selectedSong()
       queue().push(song)
       draw()
       announce(t('status.added', { title: song.title, count: queue().length }))
-    } else if ((key === 'delete' || key === 'backspace') && view === 'queue' && queue().length) {
+    } else if (is('remove') && view === 'queue' && queue().length) {
       const [removed] = queue().splice(index, 1)
       index = Math.max(0, Math.min(index, queue().length - 1))
       draw(true)

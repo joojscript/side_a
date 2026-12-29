@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig, loadConfig, maxPreloadAhead, maxSingers } from './config'
+import { defaultKeybindings } from './keybindings'
 
 declare global {
   interface Window {
@@ -101,5 +102,21 @@ describe('loadConfig', () => {
     vi.stubGlobal('window', { __SIDE_A_CONFIG__: ['not', 'an', 'object'] })
 
     expect(loadConfig()).toEqual(defaultConfig)
+  })
+
+  it('parses keybindings from the file and keeps the default keys for everything else', () => {
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { keybindings: { mode: 'm', left: '0x41', stop: ['s', 'KeyS'] } } })
+
+    const { keybindings } = loadConfig()
+    expect(keybindings.mode).toEqual([{ name: 'm' }])
+    expect(keybindings.left).toEqual([{ keyCode: 65 }])
+    expect(keybindings.stop).toEqual([{ name: 's' }, { name: 'keys' }])
+    expect(keybindings.group).toEqual(defaultKeybindings.group)
+  })
+
+  it('falls back to the default keys when keybindings is not an object', () => {
+    vi.stubGlobal('window', { __SIDE_A_CONFIG__: { keybindings: 'k' } })
+
+    expect(loadConfig().keybindings).toEqual(defaultKeybindings)
   })
 })

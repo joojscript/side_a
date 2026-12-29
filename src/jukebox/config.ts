@@ -1,4 +1,5 @@
 import { normalizeLocale, type AppLocale } from '../i18n'
+import { defaultKeybindings, normalizeKeybindings, type KeyBindings } from './keybindings'
 
 /** One person singing: which microphone (and channel) is theirs. */
 export type SingerConfig = { name: string; microphone?: string; channel?: number }
@@ -24,6 +25,8 @@ export type SideAConfig = {
   scoringLatencyMs: number
   demoPlayback: boolean
   defaultMode: 'jukebox' | 'karaoke'
+  /** The keys that drive the cabinet, already parsed (see keybindings.ts for what `config.json` accepts). */
+  keybindings: KeyBindings
 }
 
 export const maxPreloadAhead = 20
@@ -61,6 +64,7 @@ export const defaultConfig: SideAConfig = {
   scoringLatencyMs: 0,
   demoPlayback: true,
   defaultMode: 'jukebox',
+  keybindings: defaultKeybindings,
 }
 
 const isMode = (value: unknown): value is SideAConfig['defaultMode'] =>
@@ -93,6 +97,8 @@ const mergeConfig = (value: unknown): SideAConfig => {
     ...(typeof candidate.scoringLatencyMs === 'number' && Number.isFinite(candidate.scoringLatencyMs) ? { scoringLatencyMs: Math.min(1000, Math.max(0, candidate.scoringLatencyMs)) } : {}),
     ...(typeof candidate.demoPlayback === 'boolean' ? { demoPlayback: candidate.demoPlayback } : {}),
     ...(isMode(candidate.defaultMode) ? { defaultMode: candidate.defaultMode } : {}),
+    // The file holds key names and codes; they are parsed here, so the rest of the app only sees matchers.
+    ...('keybindings' in candidate ? { keybindings: normalizeKeybindings(candidate.keybindings) } : {}),
   }
 }
 

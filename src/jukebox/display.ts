@@ -4,6 +4,7 @@ import { defaultConfig, type SideAConfig } from './config'
 import type { Pairing } from '../remote/protocol'
 import { createTranslator, type Translate } from '../i18n'
 import { qrSvg } from '../remote/qr'
+import { actionLabel, actionWord, defaultKeybindings, type KeyAction, type KeyBindings } from './keybindings'
 
 // Songs are loaded from the configured catalog service at runtime. Keeping this
 // empty prevents stale hard-coded records from being shown before the response.
@@ -36,14 +37,19 @@ export const songRow = (song: Song, index: number, selected: boolean, queued = 0
     <span class="track-end">${best !== undefined ? `<small class="row-best">${best} pts</small>` : ''}${queued ? `<small class="row-best">+${queued}</small>` : ''}<time>${clock(song.duration)}</time></span>
   </li>`
 
-const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${symbol}</kbd><span>${label}</span></div>`
-export const hints = (mode: boolean, view: string, multipleNetworks = false, grouping = 'A–Z', t: Translate = createTranslator('en-US').t) => {
-  if (view === 'remote') return (multipleNetworks ? key('← →', t('hint.address')) : '') + key('R', t('hint.newCode')) + key('Esc', t('hint.back'))
-  if (view === 'versions') return key('↑ ↓', t('hint.browse')) + key('↵', t('hint.useVersion')) + key('Esc', t('hint.back'))
-  if (view === 'scores') return key('↑ ↓', t('hint.browse')) + key('← →', t('hint.scope')) + key('Esc', t('hint.back'))
-  if (view === 'queue') return key('↑ ↓', t('hint.browse')) + key('Del', t('hint.remove')) + key('Space', t('hint.playPause')) + key('Esc', t('hint.back'))
-  if (view === 'playing') return key('Space', t('hint.playPause')) + key('X', t('hint.stop')) + (mode ? key('V', t('hint.versions')) + key('D', t('hint.demoResult')) : '') + key('Esc', t('hint.back'))
-  return key('↑ ↓', t('hint.browse')) + key('G', t('hint.group', { group: grouping })) + key('↵', t('hint.addQueue')) + key('Space', t('hint.playPause')) + key('X', t('hint.stop')) + (mode ? key('V', t('hint.versions')) : '')
+const key = (symbol: string, label: string) => `<div class="key-pair"><kbd>${escapeHtml(symbol)}</kbd><span>${label}</span></div>`
+export const hints = (mode: boolean, view: string, multipleNetworks = false, grouping = 'A–Z', t: Translate = createTranslator('en-US').t, bindings: KeyBindings = defaultKeybindings) => {
+  /** One hint for one or two actions shown together ("↑ ↓"); nothing when the actions have no key. */
+  const hint = (actions: KeyAction[], label: string) => {
+    const symbols = actions.flatMap(action => actionLabel(bindings, action) ?? [])
+    return symbols.length ? key(symbols.join(' '), label) : ''
+  }
+  if (view === 'remote') return (multipleNetworks ? hint(['left', 'right'], t('hint.address')) : '') + hint(['newCode'], t('hint.newCode')) + hint(['back'], t('hint.back'))
+  if (view === 'versions') return hint(['up', 'down'], t('hint.browse')) + hint(['select'], t('hint.useVersion')) + hint(['back'], t('hint.back'))
+  if (view === 'scores') return hint(['up', 'down'], t('hint.browse')) + hint(['left', 'right'], t('hint.scope')) + hint(['back'], t('hint.back'))
+  if (view === 'queue') return hint(['up', 'down'], t('hint.browse')) + hint(['remove'], t('hint.remove')) + hint(['playPause'], t('hint.playPause')) + hint(['back'], t('hint.back'))
+  if (view === 'playing') return hint(['playPause'], t('hint.playPause')) + hint(['stop'], t('hint.stop')) + (mode ? hint(['versions'], t('hint.versions')) + hint(['demoResult'], t('hint.demoResult')) : '') + hint(['back'], t('hint.back'))
+  return hint(['up', 'down'], t('hint.browse')) + hint(['group'], t('hint.group', { group: grouping })) + hint(['select'], t('hint.addQueue')) + hint(['playPause'], t('hint.playPause')) + hint(['stop'], t('hint.stop')) + (mode ? hint(['versions'], t('hint.versions')) : '')
 }
 
 export const cabinet = (config: SideAConfig = defaultConfig) => {
@@ -59,7 +65,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
       </header>
       <div class="mode-strip">
         <div class="section-label" id="mode"><span class="lamp"></span> ${t('mode.jukebox')}</div>
-        <div class="mode-hint"><kbd>K</kbd> ${t('mode.switch')}</div>
+        <div class="mode-hint">${actionLabel(config.keybindings, 'mode') ? `<kbd>${escapeHtml(actionLabel(config.keybindings, 'mode')!)}</kbd> ` : ''}${t('mode.switch')}</div>
       </div>
       <div class="deck">
         <section class="selection panel" aria-labelledby="view-title">
@@ -70,7 +76,7 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
           <div id="karaoke-stage" class="karaoke-stage" aria-label="${t('karaoke.stage')}"></div>
           <div id="selection-body" class="selection-body"><ul class="track-list" role="listbox" aria-label="Song library" tabindex="0" aria-activedescendant="track-0">${songs.map((song, i) => songRow(song, i, i === 0, 0, undefined, undefined, t)).join('')}</ul></div>
           <div id="singers" class="singers" aria-label="${t('scoring.heading')}" hidden></div>
-          <div class="key-strip" id="hints" aria-label="${t('footer.control')}">${hints(false, 'library', false, t('library.group.alphabetical'), t)}</div>
+          <div class="key-strip" id="hints" aria-label="${t('footer.control')}">${hints(false, 'library', false, t('library.group.alphabetical'), t, config.keybindings)}</div>
         </section>
         <aside class="side-stack" aria-label="Player and cabinet menu">
           <section class="status panel" id="audio-panel" aria-label="Now playing and local audio analysis">
@@ -82,11 +88,11 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
           </section>
           <section class="queue panel" aria-label="Up next">
             <h2 class="section-label">${icon('queue')} ${t('queue.heading')} <span class="counter" id="queue-count">00</span></h2>
-            <div id="queue-preview" class="queue-content"><div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t('queue.item.record') })}</small></div></div>
+            <div id="queue-preview" class="queue-content"><div class="queue-empty"><strong>${t('queue.emptyPreview')}</strong><small>${t('queue.emptyPreviewBody', { item: t('queue.item.record'), key: escapeHtml(actionWord(config.keybindings, 'select', t)) })}</small></div></div>
           </section>
           <section class="menu panel" aria-label="Cabinet menu">
             <h2 class="section-label"><span class="menu-mark" aria-hidden="true">✦</span> ${t('cabinet.menu')}</h2>
-            <ul id="menu-list" class="menu-list">${menu(false, 'library', t)}</ul>
+            <ul id="menu-list" class="menu-list">${menu(false, 'library', t, config.keybindings)}</ul>
           </section>
         </aside>
       </div>
@@ -96,13 +102,13 @@ export const cabinet = (config: SideAConfig = defaultConfig) => {
   </div>`
 }
 
-export const menu = (karaoke: boolean, view: string, t: Translate = createTranslator('en-US').t) => [
-  ['1', 'library', karaoke ? t('cabinet.menu.karaoke') : t('cabinet.menu.library')],
-  ['2', 'queue', t('cabinet.menu.queue')],
-  ['3', 'playing', t('cabinet.menu.playing')],
-  ['4', 'remote', t('cabinet.menu.remote')],
-  ...(karaoke ? [['5', 'scores', t('cabinet.menu.scores')]] : []),
-].map(([shortcut, name, label]) => `<li ${name === view ? 'aria-current="page" class="current"' : ''}><kbd>${shortcut}</kbd><span>${label}</span>${name === view ? '<span class="menu-arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')
+export const menu = (karaoke: boolean, view: string, t: Translate = createTranslator('en-US').t, bindings: KeyBindings = defaultKeybindings) => ([
+  ['library', karaoke ? t('cabinet.menu.karaoke') : t('cabinet.menu.library')],
+  ['queue', t('cabinet.menu.queue')],
+  ['playing', t('cabinet.menu.playing')],
+  ['remote', t('cabinet.menu.remote')],
+  ...(karaoke ? [['scores', t('cabinet.menu.scores')]] : []),
+] as [KeyAction, string][]).map(([name, label]) => `<li ${name === view ? 'aria-current="page" class="current"' : ''}>${actionLabel(bindings, name) ? `<kbd>${escapeHtml(actionLabel(bindings, name)!)}</kbd>` : ''}<span>${label}</span>${name === view ? '<span class="menu-arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')
 
 export type RemoteView = { pairing?: Pairing; selected: number; remotes: number }
 
