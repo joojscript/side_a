@@ -59,8 +59,9 @@ apt-get install -y -qq --no-install-recommends \
   ca-certificates curl xz-utils file dpkg-dev build-essential pkg-config $cross \
   "libwebkit2gtk-4.1-dev:$deb" "libgtk-3-dev:$deb" "librsvg2-dev:$deb" "libxdo-dev:$deb" "libssl-dev:$deb"
 if [ -n "$appimage" ]; then
+  # patchelf is a build tool for the GStreamer step (it runs on the host, so it is not a foreign package).
   # What the AppImage bundles to play media: the app plays H.264/AAC karaoke videos, which needs libav.
-  apt-get install -y -qq --no-install-recommends \
+  apt-get install -y -qq --no-install-recommends patchelf \
     "gstreamer1.0-plugins-base:$deb" "gstreamer1.0-plugins-good:$deb" "gstreamer1.0-libav:$deb" "gstreamer1.0-gl:$deb"
 fi
 
