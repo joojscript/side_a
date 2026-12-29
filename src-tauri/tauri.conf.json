@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "The Side A",
+  "version": "1.0.0",
+  "identifier": "com.joojscript.sidea",
+  "build": {
+    "frontendDist": "./ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Music",
+    "shortDescription": "A desktop jukebox with karaoke",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "resources/server": "server",
+      "resources/client": "client",
+      "resources/node": "node",
+      "resources/yt-dlp": "yt-dlp"
+    },
+    "macOS": {
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "./locales/en.lproj/InfoPlist.strings",
+        "Resources/pt.lproj/InfoPlist.strings": "./locales/pt.lproj/InfoPlist.strings",
+        "Resources/es.lproj/InfoPlist.strings": "./locales/es.lproj/InfoPlist.strings"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-base"]
+      }
+    }
+  }
+}

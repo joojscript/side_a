@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>pt</string>
+    <string>es</string>
+  </array>
+  <!-- Shown in the macOS microphone prompt; translated in locales/*.lproj/InfoPlist.strings. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>The Side A uses the microphone to grade your singing in karaoke.</string>
+  <!-- The window loads the app from the local server on http://127.0.0.1. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+</dict>
+</plist>

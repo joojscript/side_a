@@ -22,3 +22,10 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+# Tauri desktop shell
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/resources/*
+!/src-tauri/resources/README.md
+/dist-linux/

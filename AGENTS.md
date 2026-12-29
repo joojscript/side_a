@@ -1,10 +1,10 @@
 # The Side A
 
-Desktop jukebox application built with Astro, TypeScript, and Tailwind CSS.
+Desktop jukebox application built with Astro, TypeScript, and Tailwind CSS, packaged with Tauri.
 
 ## Development
 
-Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the standalone Node server and copy the web app into the Electron project. Run `pnpm desktop:run` to build and launch the desktop shell.
+Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the standalone Node server in `dist/server`. Run `pnpm desktop:run` to build, assemble the desktop resources for this machine and launch the Tauri shell; `pnpm desktop:build` makes the installer. Desktop builds need Rust.
 
 ## Architecture
 
@@ -16,7 +16,19 @@ Run `pnpm dev` for the Astro development server. Run `pnpm build` to produce the
 - `src/music/karaoke-server.ts` prepares a song's karaoke track (`/api/karaoke`, polled by the cabinet; files served by `/api/karaoke-media`). It tries, in order: a YouTube karaoke video (`karaoke-search.ts` scores the search results), a YouTube instrumental of the same length plus timed lyrics, then vocals removed from the song itself with Demucs (`karaoke-separate.ts`, only when `demucs` and `ffmpeg` are installed; `SIDE_A_DEMUCS` and `SIDE_A_DEMUCS_DEVICE` configure it).
 - `src/music/karaoke-search.ts` also rules out piano, jazz, acoustic and other re-arranged karaoke (and transposed keys), and lists every version found. Press `V` on a karaoke song to pick one; the pick is stored in `.data/karaoke-choices.json` (`/api/karaoke-versions`, `/api/karaoke-choice`).
 - `src/jukebox/scoring.ts` grades singing from pitch frames (pure functions: held notes against the singer's own tuning, line entrances, lyric coverage). `src/jukebox/audio-engine.ts` captures the microphones: each singer in `singers` in `config.json` is a channel of an input device, so several people can be graded separately. Timed lyrics are only used when they line up with the track (`lyricsFitTrack`).
-- `electron/` contains the Capacitor Electron desktop project.
+- `src-tauri/` is the desktop shell (Rust, Tauri 2). `src/main.rs` starts the bundled Node server, injects `window.__SIDE_A_CONFIG__` from `config.json` in the user's data folder, and shows the app from `http://127.0.0.1:4321` in a webview (a wordless splash page in `ui/` covers the start-up). The server exits when the app does (`server-preload.mjs`).
+
+## Releases
+
+`.github/workflows/release.yml` runs the tests on every push to `main`, then builds the desktop app and publishes a GitHub release `v<major>.<minor>.<run number>` (major and minor from `package.json`). Builds: Windows x64 and ia32, Linux x64, arm64, armv7l and i686, macOS x64 and arm64. macOS has no 32-bit builds on any framework, so there are none.
+
+- The app is a webview around a local Node server, so each build bundles a Node runtime and yt-dlp for its own target. `scripts/prepare-desktop.mjs --target <rust triple>` puts the server (`dist/server`), its browser assets (`dist/client`), Node and yt-dlp in `src-tauri/resources` (downloads are checksum-verified). Run `pnpm build` first.
+- Node.js publishes no 32-bit x86 Linux builds past 20.x, so the i686 build runs Node 20 (Astro 5 supports it), and yt-dlp has no standalone 32-bit x86 binary, so that build ships its Python zipapp and needs `python3` installed.
+- `astro.config.mjs` bundles the server's dependencies on build, except `sql.js`, so the shipped server needs no `node_modules`. A new server dependency that cannot be bundled must be shipped by `prepare-desktop.mjs` too.
+- Linux is cross-compiled from x86-64 in a Debian 12 container by `scripts/build-linux.sh <x64|arm64|armv7l|i686> [debug]` (needs Docker), producing a `.deb` and a relocatable `.tar.gz`. Debian 12 is used because it packages the WebKitGTK 4.1 development files for i386, which Ubuntu does not.
+- Linux microphone access (karaoke grading) depends on WebKitGTK's media stream support; `allow_microphone` in `main.rs` enables it.
+- Builds are unsigned and there is no auto-update: macOS and Windows will warn on first launch.
+- User data (`config.json`, catalog, caches, `server.log`) lives in the `The Side A` folder of the OS config directory, the same place the old Electron app used.
 
 ## Internationalization
 

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Side A</title>
+    <style>
+      /* Shown only while the bundled server starts; main.rs then replaces this page with the app. No text, so nothing to translate. */
+      html, body { height: 100%; margin: 0; background: #0b0b0d; }
+      body { display: grid; place-items: center; }
+      i { width: 48px; height: 48px; border-radius: 50%; border: 3px solid #2a2a30; border-top-color: #e8e8ee; animation: spin 0.9s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { i { animation-duration: 3s; } }
+    </style>
+  </head>
+  <body><i role="presentation"></i></body>
+</html>

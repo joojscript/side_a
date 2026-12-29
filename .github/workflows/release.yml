@@ -1,0 +1,144 @@
+name: Release
+
+# Every push to main publishes a GitHub release with desktop builds attached.
+#
+# Architectures (the desktop app is a Tauri shell around a bundled Node server):
+#   Windows  x64, ia32 (32-bit)
+#   Linux    x64, arm64, armv7l (32-bit ARM), i686 (32-bit x86)
+#   macOS    x64, arm64 (macOS has had no 32-bit builds since Catalina, so there is no such thing to build)
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      # MAJOR.MINOR comes from package.json, the patch is the run number: 1.0.0 -> 1.0.<run>.
+      - id: version
+        run: |
+          base="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")"
+          echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  build:
+    name: Build ${{ matrix.os }} ${{ matrix.arch }}
+    needs: [version, test]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: linux, arch: x64, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: linux, arch: arm64, runner: ubuntu-latest, target: aarch64-unknown-linux-gnu }
+          - { os: linux, arch: armv7l, runner: ubuntu-latest, target: armv7-unknown-linux-gnueabihf }
+          - { os: linux, arch: i686, runner: ubuntu-latest, target: i686-unknown-linux-gnu }
+          - { os: win, arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: win, arch: ia32, runner: windows-latest, target: i686-pc-windows-msvc }
+          - { os: mac, arch: x64, runner: macos-latest, target: x86_64-apple-darwin }
+          - { os: mac, arch: arm64, runner: macos-latest, target: aarch64-apple-darwin }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - name: Build the web app and server
+        run: pnpm build
+      # The server, Node and yt-dlp for this target go inside the app; see scripts/prepare-desktop.mjs.
+      - name: Prepare the app's resources
+        run: node scripts/prepare-desktop.mjs --target "${{ matrix.target }}"
+
+      # Linux is cross-compiled in a Debian 12 container for every architecture.
+      - name: Build (Linux)
+        if: matrix.os == 'linux'
+        run: scripts/build-linux.sh "${{ matrix.arch }}"
+
+      - name: Build (Windows)
+        if: matrix.os == 'win'
+        run: |
+          rustup target add "${{ matrix.target }}"
+          pnpm tauri build --target "${{ matrix.target }}" --bundles nsis --config "{\"version\":\"$VERSION\"}"
+          mkdir -p dist-release
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "dist-release/side-a-$VERSION-win-${{ matrix.arch }}.exe"
+
+      - name: Build (macOS)
+        if: matrix.os == 'mac'
+        run: |
+          rustup target add "${{ matrix.target }}"
+          pnpm tauri build --target "${{ matrix.target }}" --bundles dmg --config "{\"version\":\"$VERSION\"}"
+          mkdir -p dist-release
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg "dist-release/side-a-$VERSION-mac-${{ matrix.arch }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            dist-linux/*
+            dist-release/*
+
+  release:
+    name: Publish release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Create the release
+        run: |
+          ls -l release
+          tag="v${VERSION}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run of the same workflow run: replace the assets instead of failing.
+            gh release upload "$tag" release/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" release/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "The Side A ${VERSION}" \
+              --generate-notes
+          fi

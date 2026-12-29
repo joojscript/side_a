@@ -182,7 +182,7 @@ async function pairing(request: Request, context: RemoteContext): Promise<Pairin
     const locale = normalizeLocale(hub.state?.locale)
     // The standalone Astro server is intentionally bound to loopback. Use the
     // numeric address here: `localhost` may resolve to ::1 first even though
-    // Electron's server listens only on 127.0.0.1.
+    // The desktop app's server listens only on 127.0.0.1.
     const localPort = process.env.PORT || requestUrl.port || '4321'
     const localOrigin = `http://127.0.0.1:${localPort}`
     const port = await context.startLan?.(localOrigin)

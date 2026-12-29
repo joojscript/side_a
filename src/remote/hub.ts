@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { HostEvent, RemoteCommand, RemoteEvent, RemoteState, SongLite } from './protocol'
 
-// The jukebox state lives in the Electron window, so the server only relays:
+// The jukebox state lives in the desktop window, so the server only relays:
 // the window pushes snapshots in, phones read them out, and phone commands are
 // forwarded to the window. Nothing here is persisted.
 
