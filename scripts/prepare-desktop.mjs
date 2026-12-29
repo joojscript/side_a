@@ -114,7 +114,8 @@ const installNode = async () => {
     extract(archive, scratch, member);
     const destination = join(resources, "node");
     await mkdir(destination, { recursive: true });
-    await rename(join(scratch, member), join(destination, executable("node")));
+    // Copy, not rename: the temp folder can be on another drive than the checkout (it is on Windows runners).
+    await cp(join(scratch, member), join(destination, executable("node")));
     if (!windows) await chmod(join(destination, "node"), 0o755);
   } finally {
     await rm(scratch, { recursive: true, force: true });
